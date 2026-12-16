@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const API = process.env.REACT_APP_USER_API_URL;
 const LOCAL_KEY = 'mrtLocalFavs';
@@ -48,30 +48,35 @@ export function useMetroFavorites(user) {
         let list = await fetchRemote(userId);
         // 把未登入時收藏的站同步進後端
         const pending = readLocal().filter((n) => !list.some((f) => f.name === n));
+        const keep = []; // 後端不認得的站(例如機場線專屬站)留在本機
         if (pending.length && !syncing.current) {
           syncing.current = true;
           for (const n of pending) {
             const id = await findId(n);
             if (id !== undefined) await fetch(`${API}/users/${userId}/favorites/${id}`, { method: 'POST' });
+            else keep.push(n);
           }
           syncing.current = false;
           list = await fetchRemote(userId);
         }
-        if (readLocal().length) saveLocal([]);
+        const remain = readLocal().filter((n) => keep.includes(n));
+        if (remain.length !== readLocal().length) saveLocal(remain);
         if (alive) setRemote(list);
       } catch (e) { syncing.current = false; }
     })();
     return () => { alive = false; };
   }, [userId]);
 
-  const names = userId ? remote.map((f) => f.name) : local;
-  const isFav = useCallback((name) => names.includes(name), [names]);
+  // 已登入:後端收藏 + 後端不支援的站(存本機)
+  const names = userId ? [...new Set([...remote.map((f) => f.name), ...local])] : local;
+  const isFav = (name) => names.includes(name);
 
   const toggle = async (name) => {
     if (!userId) {
       saveLocal(local.includes(name) ? local.filter((n) => n !== name) : [...local, name]);
       return;
     }
+    if (local.includes(name)) { saveLocal(local.filter((n) => n !== name)); return; }
     try {
       const existing = remote.find((f) => f.name === name);
       if (existing) {
@@ -80,7 +85,7 @@ export function useMetroFavorites(user) {
         setRemote(remote.filter((f) => f.id !== existing.id));
       } else {
         const id = await findId(name);
-        if (id === undefined) return alert(`「${name}」目前不支援收藏`);
+        if (id === undefined) { saveLocal([...local, name]); return; } // 後端沒有這個站:改存本機
         const res = await fetch(`${API}/users/${userId}/favorites/${id}`, { method: 'POST' });
         if (!res.ok) throw new Error('add failed');
         setRemote([...remote, { id, name }]);
