@@ -6,6 +6,7 @@ import usePersistentState from './usePersistentState';
 import { MAP_XY, MAP_PATHS, pathPoints } from './mrtMapData';
 
 const PAD = 70;
+const LABEL_PX = 64; // 站名文字最長約 7 字 x 9px
 const MAX_ZOOM = 6;
 const EDGE = 48; // 地圖四周預留的空白(px),邊緣的車站才拖得到畫面中央
 
@@ -155,7 +156,9 @@ export default function MrtMap() {
   const stationNames = useMemo(() => Object.keys(MAP_XY).filter((n) => linesOfStation(n).length > 0), []);
 
   const svgW = zoom * (cw - EDGE); // 地圖實際寬度(px);比容器小一點,加上四周空白後總寬略大於容器,縮放比例 1 也拖得動
-  const unit = BOUNDS.vw / svgW; // 1 個螢幕 px 對應的 viewBox 單位
+  const unit = BOUNDS.vw / Math.max(svgW - 2 * LABEL_PX, 1); // 左右各留 LABEL_PX 給站名文字,避免被裁掉
+  const vbX = BOUNDS.minX - LABEL_PX * unit;
+  const vbW = svgW * unit; // 1 個螢幕 px 對應的 viewBox 單位
   const R = 6 * unit;
   const nameSize = 9 * unit;
   const numSize = 8 * unit;
@@ -208,7 +211,7 @@ export default function MrtMap() {
         }}
       >
         <svg
-          viewBox={`${BOUNDS.minX} ${BOUNDS.minY} ${BOUNDS.vw} ${BOUNDS.vh}`}
+          viewBox={`${vbX} ${BOUNDS.minY} ${vbW} ${BOUNDS.vh}`}
           style={{ width: svgW, display: 'block' }}
         >
           {/* 路線 */}
