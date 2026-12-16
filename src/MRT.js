@@ -2,7 +2,7 @@
 import './App.css';
 import React, { useState, useEffect, useRef } from 'react';
 
-import { Card, Text, Button, Grid, Flex, Box, IconButton } from '@radix-ui/themes';
+import { Card, Text, Button, Grid, Flex, Box, IconButton, Dialog } from '@radix-ui/themes';
 import { Cross2Icon, ChevronUpIcon, ChevronDownIcon, Crosshair2Icon } from '@radix-ui/react-icons';
 import { Star } from 'lucide-react';
 import { fetchRealtimeData, fetchAirportSchedule, fetchFullDaySchedule, isAirportOnly } from './utils.js';
@@ -30,13 +30,13 @@ const formatCountdown = (timeStr) => {
   return minutes === 0 ? `${paddedSeconds}秒` : `${minutes}分 ${paddedSeconds}秒`;
 };
 
-export const LineChip = ({ code, size = 'sm' }) => (
+export const LineChip = ({ code, size = 'sm', tight = false }) => (
   <span
     style={{
       background: LINES[code]?.hex || '#888',
       color: code === 'Y' ? '#000' : '#fff',
       borderRadius: 999,
-      padding: size === 'sm' ? '0 6px' : '1px 8px',
+      padding: tight ? '0 4px' : size === 'sm' ? '0 6px' : '1px 8px',
       fontSize: size === 'sm' ? 10 : 12,
       fontWeight: 600,
       lineHeight: size === 'sm' ? '16px' : '18px',
@@ -74,8 +74,8 @@ function StationCell({ name, info, first, last, selected, onSelect }) {
       }}
     >
       {/* 轉乘路線標籤:放在圓點上方(固定高度,讓所有站的圓點對齊) */}
-      <Flex direction="column" gap="1" align="center" justify="end" style={{ minHeight: 38, marginBottom: 4 }}>
-        {others.map((c) => <LineChip key={c} code={c} />)}
+      <Flex gap="1" align="end" justify="center" wrap="wrap" style={{ minHeight: 18, marginBottom: 4, width: '100%' }}>
+        {others.map((c) => <LineChip key={c} code={c} tight />)}
       </Flex>
       {/* 橫線 + 站點圓點 */}
       <div style={{ position: 'relative', width: '100%', height: 20 }}>
@@ -91,8 +91,10 @@ function StationCell({ name, info, first, last, selected, onSelect }) {
       {/* 站名(直書) */}
       <span
         style={{
-          writingMode: 'vertical-rl', fontSize: 13, lineHeight: 1.15, marginTop: 4, minHeight: '6.5em',
-          fontWeight: selected ? 700 : 400, letterSpacing: 1,
+          writingMode: 'vertical-rl', fontSize: 13, lineHeight: 1.2, marginTop: 4,
+          // 限制高度:超過 4 個字會換成第二直行,善用橫向空間、讓整體變矮
+          height: '4.6em', textWrap: 'balance', letterSpacing: 1,
+          fontWeight: selected ? 700 : 400,
         }}
       >
         {name}
@@ -140,6 +142,16 @@ function LineDiagram({ lineKey, selectedStations, onSelect }) {
 
 // ---------- 車站卡片(可移除,各自更新) ----------
 // 一班列車的小方框:北捷顯示倒數,機場線顯示時刻表時間
+// 機捷車種顏色:直達車(橘)/ 普通車(藍),以方框左側色條區分
+const EXPRESS_COLOR = 'var(--orange-9)';
+const NORMAL_COLOR = 'var(--blue-9)';
+const TypeLegend = () => (
+  <Flex align="center" gap="2" wrap="wrap">
+    <Flex align="center" gap="1"><span style={{ width: 4, height: 12, borderRadius: 2, background: EXPRESS_COLOR }} /><Text size="1" color="gray">直達</Text></Flex>
+    <Flex align="center" gap="1"><span style={{ width: 4, height: 12, borderRadius: 2, background: NORMAL_COLOR }} /><Text size="1" color="gray">普通</Text></Flex>
+  </Flex>
+);
+
 export function TrainChip({ item }) {
   const arriving = item.CountDown === '列車進站';
   return (
@@ -148,6 +160,9 @@ export function TrainChip({ item }) {
         border: `1px solid ${arriving ? 'var(--red-8)' : 'var(--gray-a6)'}`,
         background: arriving ? 'rgba(160, 0, 0, 0.1)' : 'var(--gray-a2)',
         borderRadius: 8, padding: '6px 8px', minWidth: 0, textAlign: 'left',
+        ...(item.Scheduled && item.Express !== undefined
+          ? { borderLeft: `4px solid ${item.Express ? EXPRESS_COLOR : NORMAL_COLOR}` }
+          : {}),
       }}
     >
       <Text size="1" color="gray" as="div" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -155,8 +170,10 @@ export function TrainChip({ item }) {
       </Text>
       {item.Scheduled ? (
         <>
-          <Text size="3" weight="bold" as="div" style={{ fontFamily: 'monospace' }}>{item.ClockTime}</Text>
-          <Text size="1" color="gray" as="div">{item.Minutes <= 0 ? '即將發車' : `${item.Minutes} 分後`}</Text>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap' }}>
+            <Text size="3" weight="bold" style={{ fontFamily: 'monospace' }}>{item.ClockTime}</Text>
+            <Text color="gray" style={{ fontSize: 10 }}>{item.Minutes <= 0 ? '即將發車' : `${item.Minutes}分後`}</Text>
+          </div>
         </>
       ) : (
         <Text
@@ -178,50 +195,68 @@ export const ChipGrid = ({ children }) => (
   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 8 }}>{children}</div>
 );
 
-// 整天時刻表(機場線):依終點站分組,已過的班次變淡,下一班標示
+// 整天時刻表(機場線):浮動視窗,依終點站分組,已過的班次變淡,下一班標示
 function FullDaySchedule({ name }) {
   const [open, setOpen] = useState(false);
   const [groups, setGroups] = useState(null);
   const [err, setErr] = useState(false);
+  const [kind, setKind] = usePersistentState('airportKind', 'all'); // all | normal | express
 
   useEffect(() => {
-    if (!open || groups) return;
-    fetchFullDaySchedule(name).then(setGroups).catch(() => setErr(true));
-  }, [open, groups, name]);
+    if (!open) return;
+    setErr(false);
+    fetchFullDaySchedule(name).then(setGroups).catch(() => setErr(true)); // 每次開啟重算「已過」的班次
+  }, [open, name]);
 
   return (
-    <div style={{ marginTop: 8 }}>
-      <Button size="1" variant="ghost" color="gray" onClick={() => setOpen(!open)}>
-        {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
-        {open ? '收起整天時刻表' : '查看整天時刻表'}
-      </Button>
-      {open && err && <Text size="1" color="gray" as="div" mt="1">時刻表載入失敗,請稍後再試</Text>}
-      {open && !err && !groups && <Text size="1" color="gray" as="div" mt="1">載入中…</Text>}
-      {open && groups && groups.length === 0 && <Text size="1" color="gray" as="div" mt="1">今日沒有班次資料</Text>}
-      {open && groups && groups.map((g) => {
-        const nextIdx = g.times.findIndex((t) => !t.past);
-        return (
-          <div key={g.dest} style={{ marginTop: 8 }}>
-            <Text size="1" weight="bold" as="div" style={{ textAlign: 'left' }}>往 {g.dest.replace(/(站)?$/, '')}({g.times.length} 班)</Text>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-              {g.times.map((t, i) => (
-                <span
-                  key={t.time + i}
-                  style={{
-                    fontFamily: 'monospace', fontSize: 12, padding: '2px 6px', borderRadius: 6,
-                    border: `1px solid ${i === nextIdx ? 'var(--indigo-9)' : 'var(--gray-a5)'}`,
-                    background: i === nextIdx ? 'var(--indigo-a4)' : 'transparent',
-                    opacity: t.past ? 0.4 : 1, fontWeight: i === nextIdx ? 700 : 400,
-                  }}
-                >
-                  {t.time}
-                </span>
-              ))}
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger>
+        <Button size="1" variant="soft" color="gray" style={{ marginTop: 8 }}>查看整天時刻表</Button>
+      </Dialog.Trigger>
+      <Dialog.Content style={{ maxWidth: 440, maxHeight: '80vh', overflowY: 'auto' }}>
+        <Flex justify="between" align="center" mb="2">
+          <Dialog.Title mb="0">{name} 機場線時刻表</Dialog.Title>
+          <Dialog.Close>
+            <IconButton size="1" variant="ghost" color="gray" aria-label="關閉"><Cross2Icon /></IconButton>
+          </Dialog.Close>
+        </Flex>
+        <Flex gap="1" align="center" wrap="wrap">
+          {[['all', '全部'], ['normal', '普通車'], ['express', '直達車']].map(([k, label]) => (
+            <Button key={k} size="1" variant={kind === k ? 'solid' : 'soft'} color={kind === k ? 'indigo' : 'gray'} onClick={() => setKind(k)}>{label}</Button>
+          ))}
+          <span style={{ marginLeft: 'auto' }}><TypeLegend /></span>
+        </Flex>
+        {err && <Text size="1" color="gray" as="div" mt="2">時刻表載入失敗,請稍後再試</Text>}
+        {!err && !groups && <Text size="1" color="gray" as="div" mt="2">載入中…</Text>}
+        {groups && groups.length === 0 && <Text size="1" color="gray" as="div" mt="2">今日沒有班次資料</Text>}
+        {groups && groups.map((raw) => {
+          const g = { ...raw, times: raw.times.filter((t) => kind === 'all' || (kind === 'express') === !!t.express) };
+          if (g.times.length === 0) return null;
+          const nextIdx = g.times.findIndex((t) => !t.past);
+          return (
+            <div key={g.dest} style={{ marginTop: 12 }}>
+              <Text size="2" weight="bold" as="div" style={{ textAlign: 'left' }}>往 {g.dest.replace(/(站)?$/, '')}({g.times.length} 班)</Text>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                {g.times.map((t, i) => (
+                  <span
+                    key={t.time + i}
+                    style={{
+                      fontFamily: 'monospace', fontSize: 12, padding: '2px 6px', borderRadius: 6,
+                      border: `1px solid ${i === nextIdx ? 'var(--indigo-9)' : 'var(--gray-a5)'}`,
+                      borderLeft: `4px solid ${t.express ? EXPRESS_COLOR : NORMAL_COLOR}`,
+                      background: i === nextIdx ? 'var(--indigo-a4)' : 'transparent',
+                      opacity: t.past ? 0.4 : 1, fontWeight: i === nextIdx ? 700 : 400,
+                    }}
+                  >
+                    {t.time}
+                  </span>
+                ))}
+              </div>
             </div>
-          </div>
-        );
-      })}
-    </div>
+          );
+        })}
+      </Dialog.Content>
+    </Dialog.Root>
   );
 }
 
@@ -265,7 +300,12 @@ function StationCard({ name, onRemove, isFav, onFav }) {
         </Flex>
       </Flex>
 
-      {isAirportOnly(name) && <Text size="1" color="gray" as="div" mb="1">機場線採固定時刻表(顯示接下來的班次)</Text>}
+      {isAirportOnly(name) && (
+        <Flex align="center" gap="2" wrap="wrap" mb="2">
+          <Text size="1" color="gray">機場線時刻表</Text>
+          <TypeLegend />
+        </Flex>
+      )}
       {isSlashStation(name) && data && data.length > 0 && data[0].Scheduled && <Text size="1" color="gray" as="div" mb="1">此站暫無即時資料,顯示時刻表(接下來的班次)</Text>}
       {data === null && <Text color="gray">載入中…</Text>}
       {data && data.length === 0 && (
@@ -282,6 +322,7 @@ function StationCard({ name, onRemove, isFav, onFav }) {
           <Flex align="center" gap="1" mt="2" mb="1">
             <LineChip code="A" />
             <Text size="1" color="gray">機場線時刻表</Text>
+            <TypeLegend />
           </Flex>
           <ChipGrid>{airport.map((item, index) => <TrainChip key={`a${index}`} item={item} />)}</ChipGrid>
           <FullDaySchedule name={name} />
@@ -371,9 +412,9 @@ export function MRT({
   );
 
   const lineButtons = (
-    <Grid columns="7" gap="2" width="98%" className="grid-80-center">
+    <Grid columns="repeat(7, minmax(0, 1fr))" gap="2" width="98%" className="grid-80-center">
       {metroLines.map((line) => (
-        <Box key={line.name} style={{ position: 'relative', width: 'auto', display: 'flex', justifyContent: 'center' }}>
+        <Box key={line.name} style={{ position: 'relative', width: 'auto', minWidth: 0, display: 'flex', justifyContent: 'center' }}>
           <Button
             className="circle-line-button"
             color={line.color}

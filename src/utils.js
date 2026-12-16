@@ -21,7 +21,8 @@ const minutesOf = (hhmm) => {
 const loadAirportTimetable = async (name, op = 'TYMC') => {
     const key = op + name;
     if (airportTimetableCache[key]) return airportTimetableCache[key];
-    const filter = encodeURIComponent(`StationName/Zh_tw eq '${name}'`);
+    // TDX 站名有的帶「站」(林口站)、有的不帶(台北車站),兩種都比對
+    const filter = encodeURIComponent(`StationName/Zh_tw eq '${name}' or StationName/Zh_tw eq '${name}站'`);
     const list = await tdxGet(`https://tdx.transportdata.tw/api/basic/v2/Rail/Metro/StationTimeTable/${op}?%24filter=${filter}&%24format=JSON`, 600000);
     if (!Array.isArray(list)) throw new Error('timetable unavailable');
     airportTimetableCache[key] = list;
@@ -43,7 +44,9 @@ export const fetchAirportSchedule = async (name, perDest = 2, op = 'TYMC') => {
             const dest = tt.DestinationStationName?.Zh_tw || tt.DestinationStaionName?.Zh_tw || t.DestinationStationName?.Zh_tw || '';
             const diff = minutesOf(time) - nowMin;
             if (diff < 0) return;
-            (byDest[dest] = byDest[dest] || []).push({ DestinationName: dest, ClockTime: time, Minutes: diff, Scheduled: true });
+            const express = tt.TrainType === 2; // TDX:1 普通車 / 2 直達車
+            const k = dest + (express ? '|E' : '|N');
+            (byDest[k] = byDest[k] || []).push({ DestinationName: dest, ClockTime: time, Minutes: diff, Scheduled: true, Express: op === 'TYMC' ? express : undefined });
         }));
     return Object.values(byDest)
         .flatMap((arr) => arr.sort((a, b) => a.Minutes - b.Minutes).slice(0, perDest))
@@ -64,13 +67,13 @@ export const fetchFullDaySchedule = async (name, op = 'TYMC') => {
             if (!time) return;
             const dest = tt.DestinationStationName?.Zh_tw || tt.DestinationStaionName?.Zh_tw || t.DestinationStationName?.Zh_tw || '';
             const m = minutesOf(time);
-            (byDest[dest] = byDest[dest] || []).push({ time, minutes: m - nowMin, past: m < nowMin });
+            (byDest[dest] = byDest[dest] || []).push({ time, minutes: m - nowMin, past: m < nowMin, express: tt.TrainType === 2 });
         }));
     return Object.entries(byDest).map(([dest, times]) => ({
         dest,
         times: times
             .sort((a, b) => minutesOf(a.time) - minutesOf(b.time))
-            .filter((t, i, arr) => i === 0 || t.time !== arr[i - 1].time),
+            .filter((t, i, arr) => i === 0 || t.time !== arr[i - 1].time || t.express !== arr[i - 1].express),
     }));
 };
 

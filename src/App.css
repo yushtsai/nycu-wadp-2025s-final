@@ -142,26 +142,29 @@ footer {
 }
 
 .circle-line-button {
-  aspect-ratio: 1 / 1;
+  /* 扁平的圓角方塊(寬大於高) */
+  aspect-ratio: auto;
+  height: 34px !important;
   border-radius: 12px !important;
   padding: 0 !important;
   font-size: 3.6vw !important;
   display: flex !important;
   justify-content: center !important;
   align-items: center !important;
-  min-width: 40px;
-  min-height: 40px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
   max-width: 80px;
-  max-height: 80px;
+  max-height: 34px;
 }
 
 @media (min-width: 768px) {
   .circle-line-button {
     font-size: 1rem !important;
-    width: 50px !important;
-    height: 50px !important;
-    max-width: 50px !important;
-    max-height: 50px !important;
+    width: 100% !important;
+    height: 34px !important;
+    max-width: 56px !important;
+    max-height: 34px !important;
   }
 }
 
