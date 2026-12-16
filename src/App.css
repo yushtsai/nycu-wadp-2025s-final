@@ -99,8 +99,8 @@ footer {
   align-items: center;
   box-sizing: border-box;
   /* 離底部多留 6px,避免碰到 iOS 的底部手勢列 */
-  height: calc(4rem + 6px);
-  padding-bottom: calc(6px);
+  height: calc(4rem + 12px);
+  padding-bottom: calc(12px);
   background: rgba(0, 0, 0, 0.9);
   border-top: 1px solid #000000;
   backdrop-filter: blur(10px);
