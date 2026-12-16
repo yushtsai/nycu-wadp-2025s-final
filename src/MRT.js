@@ -317,14 +317,18 @@ function StationCard({ name, onRemove, isFav, onFav }) {
 
       {isAirportOnly(name) && <FullDaySchedule name={name} />}
 
-      {sharedAirport && airport && airport.length > 0 && (
+      {sharedAirport && airport && (
         <>
           <Flex align="center" gap="1" mt="2" mb="1">
             <LineChip code="A" />
             <Text size="1" color="gray">機場線時刻表</Text>
             <TypeLegend />
           </Flex>
-          <ChipGrid>{airport.map((item, index) => <TrainChip key={`a${index}`} item={item} />)}</ChipGrid>
+          {airport.length > 0 ? (
+            <ChipGrid>{airport.map((item, index) => <TrainChip key={`a${index}`} item={item} />)}</ChipGrid>
+          ) : (
+            <Text size="1" color="gray" as="div">{AIRPORT_PREVIEW_MINUTES} 分鐘內沒有機場線班次</Text>
+          )}
           <FullDaySchedule name={name} />
         </>
       )}
