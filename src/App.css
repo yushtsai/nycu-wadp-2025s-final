@@ -256,3 +256,14 @@ footer {
   }
   .phone-shell .install-banner { display: none; }
 }
+
+
+/* 機捷/捷運卡片的班次單行列:細捲軸、透明軌道 */
+.chip-row { scrollbar-width: thin; scrollbar-color: var(--gray-a6) transparent; }
+
+
+/* 班次單行列可往右延伸,但不能把整頁撐寬:容器要允許縮小並裁切 */
+.grid-80-center > *, .grid-full > *, .rt-Card { min-width: 0; max-width: 100%; }
+.rt-Card { overflow: hidden; }
+main { overflow-x: hidden; }
+.phone-shell main { overflow-x: hidden; }

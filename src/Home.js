@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Card, Text, Button, Flex, Badge, Grid } from '@radix-ui/themes';
+import { Card, Text, Button, Flex, Badge, Grid, IconButton } from '@radix-ui/themes';
 import { Crosshair2Icon } from '@radix-ui/react-icons';
 import { Bus as BusIcon, MapPin, Star } from 'lucide-react';
 import {
-  fetchRealtimeData, fetchMetroStationPositions, fetchNearbyStations, fetchRouteETA, fetchStationETA, normName,
+  fetchRealtimeData, isAirportOnly, fetchMetroStationPositions, fetchNearbyStations, fetchRouteETA, fetchStationETA, normName,
 } from './utils';
 import { useBusFavorites, etaInfo, cityName, favId, cityFromStation } from './BusExtras';
 import { useMetroFavorites } from './metroFavorites';
 import usePersistentState from './usePersistentState';
-import { LineChip, TrainChip, ChipGrid, SharedAirportSection, hasSharedAirport } from './MRT';
+import { LineChip, LineRows, SharedAirportSection, hasSharedAirport, FullDaySchedule, AirportBlock } from './MRT';
 import { haversine, fmtDistance, linesOfStation } from './mrtRouting';
 
 const NEAR_METERS = 1000;
@@ -33,11 +33,12 @@ function MrtCard({ name, dist, fav, live, onClick }) {
         </Flex>
       </Flex>
       {live === undefined && <Text color="gray">載入中…</Text>}
-      {live && live.length === 0 && <Text color="gray">目前無列車資料</Text>}
+      {live && live.length === 0 && <Text color="gray">{isAirportOnly(name) ? '30 分鐘內沒有班次' : '目前無列車資料'}</Text>}
+      {live && live.length === 0 && isAirportOnly(name) && <AirportBlock chips={null} extra={<FullDaySchedule name={name} />} />}
       {live && live.length > 0 && (
-        <ChipGrid>{live.map((item, i) => <TrainChip key={i} item={item} />)}</ChipGrid>
+        <LineRows name={name} items={live} extra={isAirportOnly(name) ? <FullDaySchedule name={name} /> : null} />
       )}
-      {hasSharedAirport(name) && <SharedAirportSection name={name} />}
+      {hasSharedAirport(name) && <SharedAirportSection name={name} fullDay />}
     </Card>
   );
 }
@@ -64,11 +65,14 @@ function BusFavCard({ fav, dist, eta, onClick }) {
 }
 
 // 放在元件外:若定義在 Home 裡面,每次更新都會被當成新元件,整個區塊會被卸載重建
-function Section({ title, icon, action, children }) {
+function Section({ title, icon, hint, action, children }) {
   return (
     <Flex direction="column" gap="2">
       <Flex align="center" justify="between" gap="1">
-        <Flex align="center" gap="1">{icon}<Text size="2" weight="bold" color="gray">{title}</Text></Flex>
+        <Flex align="center" gap="1" style={{ minWidth: 0 }}>
+          {icon}<Text size="2" weight="bold" color="gray">{title}</Text>
+          {hint && <Text size="1" color="gray" style={{ opacity: 0.7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>· {hint}</Text>}
+        </Flex>
         {action}
       </Flex>
       {children}
@@ -189,24 +193,19 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
 
   return (
     <div className="App">
-      <Grid gap="4" className="grid-80-center" style={{ paddingBottom: '1rem' }}>
-        <Flex justify="between" align="center">
-          <Text size="1" color="gray">
-            {loc ? '已依目前位置排序' : '尚未取得位置'}{locMsg && ` · ${locMsg}`}
-          </Text>
-          <Button size="1" variant="soft" color="gray" onClick={locate}><Crosshair2Icon /> 重新定位</Button>
-        </Flex>
-
-        <Section title={loc ? '附近的收藏' : '我的收藏'} icon={<Star size={14} />}>
+      <Grid gap="3" className="grid-80-center" style={{ paddingBottom: '1rem' }}>
+        <Section
+          title={nearFavs.length > 0 ? '附近的收藏' : '收藏'}
+          icon={<Star size={14} />}
+          hint={locMsg || (loc ? '依位置排序' : '尚未取得位置')}
+          action={<IconButton size="1" variant="ghost" color="gray" onClick={locate} aria-label="重新定位" title="重新定位"><Crosshair2Icon /></IconButton>}
+        >
           {favItems.length === 0 && (
             <Card>
               <Text size="2" color="gray">
                 還沒有收藏。在 MRT 頁點卡片的星號可收藏捷運站,在 Bus 頁點站牌的星號可收藏公車站牌。
               </Text>
             </Card>
-          )}
-          {loc && favItems.length > 0 && nearFavs.length === 0 && (
-            <Text size="1" color="gray" align="left">1 公里內沒有收藏的站牌</Text>
           )}
           {nearFavs.map(renderFav)}
           {otherFavs.length > 0 && nearFavs.length > 0 && (

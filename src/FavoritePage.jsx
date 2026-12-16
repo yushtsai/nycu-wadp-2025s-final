@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Card, Text, Button, Flex, Badge, IconButton } from '@radix-ui/themes';
 import { Cross2Icon } from '@radix-ui/react-icons';
 import { Train, Bus as BusIcon } from 'lucide-react';
-import { fetchRealtimeData, fetchRouteETA } from './utils';
+import { fetchRealtimeData, fetchRouteETA, isAirportOnly } from './utils';
 import { useBusFavorites, etaInfo, cityName, favId } from './BusExtras';
 import { useMetroFavorites } from './metroFavorites';
-import { LineChip, TrainChip, ChipGrid, SharedAirportSection, hasSharedAirport } from './MRT';
+import { LineChip, LineRows, SharedAirportSection, hasSharedAirport, FullDaySchedule, AirportBlock } from './MRT';
 import { linesOfStation } from './mrtRouting';
 import usePersistentState from './usePersistentState';
 
@@ -31,9 +31,10 @@ function MrtFavCard({ name, live, onOpen, onRemove }) {
         <RemoveButton label={`取消收藏 ${name}`} onClick={onRemove} />
       </Flex>
       {live === undefined && <Text color="gray">載入中…</Text>}
-      {live && live.length === 0 && <Text color="gray">目前無列車資料</Text>}
-      {live && live.length > 0 && <ChipGrid>{live.map((it, i) => <TrainChip key={i} item={it} />)}</ChipGrid>}
-      {hasSharedAirport(name) && <SharedAirportSection name={name} />}
+      {live && live.length === 0 && <Text color="gray">{isAirportOnly(name) ? '30 分鐘內沒有班次' : '目前無列車資料'}</Text>}
+      {live && live.length === 0 && isAirportOnly(name) && <AirportBlock chips={null} extra={<FullDaySchedule name={name} />} />}
+      {live && live.length > 0 && <LineRows name={name} items={live} extra={isAirportOnly(name) ? <FullDaySchedule name={name} /> : null} />}
+      {hasSharedAirport(name) && <SharedAirportSection name={name} fullDay />}
     </Card>
   );
 }

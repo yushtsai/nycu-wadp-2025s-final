@@ -145,10 +145,31 @@ function LineDiagram({ lineKey, selectedStations, onSelect }) {
 const EXPRESS_COLOR = 'var(--orange-9)';
 const NORMAL_COLOR = 'var(--blue-9)';
 export const TypeLegend = () => (
-  <Flex align="center" gap="2" wrap="wrap">
-    <Flex align="center" gap="1"><span style={{ width: 4, height: 12, borderRadius: 2, background: EXPRESS_COLOR }} /><Text size="1" color="gray">直達</Text></Flex>
-    <Flex align="center" gap="1"><span style={{ width: 4, height: 12, borderRadius: 2, background: NORMAL_COLOR }} /><Text size="1" color="gray">普通</Text></Flex>
+  <Flex align="center" gap="2" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
+    <Flex align="center" gap="1"><span style={{ width: 4, height: 12, borderRadius: 2, background: EXPRESS_COLOR }} /><Text size="1" color="gray" style={{ lineHeight: '18px' }}>直達</Text></Flex>
+    <Flex align="center" gap="1"><span style={{ width: 4, height: 12, borderRadius: 2, background: NORMAL_COLOR }} /><Text size="1" color="gray" style={{ lineHeight: '18px' }}>普通</Text></Flex>
   </Flex>
+);
+
+// 列左側的路線色條:只有一條細線(不放字),顏色對應站名旁的路線標籤(圖例)
+const LineStrip = ({ code }) => (
+  <div
+    title={LINES[code]?.name}
+    style={{ flex: '0 0 4px', width: 4, alignSelf: 'stretch', borderRadius: 2, background: LINES[code]?.hex || '#888' }}
+  />
+);
+// 機場線區塊:左側色線從班次一路延伸到最下面的「查看整天時刻表」那一列
+export const AirportBlock = ({ chips, extra }) => (
+  <div style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
+    <LineStrip code="A" />
+    <div style={{ flex: 1, minWidth: 0 }}>
+      {chips}
+      <Flex align="center" justify="between" gap="2" mt="1" style={{ minHeight: 18 }}>
+        <TypeLegend />
+        <div style={{ display: 'flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>{extra}</div>
+      </Flex>
+    </div>
+  </div>
 );
 
 export function TrainChip({ item }) {
@@ -194,8 +215,81 @@ export const ChipGrid = ({ children }) => (
   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 8 }}>{children}</div>
 );
 
+// 單行排列:一條路線最多一行,放不下時左右滑動(不換行)
+export function ChipRow({ children }) {
+  const ref = useRef(null);
+  const drag = useRef(null);
+  const moved = useRef(false);
+
+  // 滑鼠拖曳(手機直接用觸控捲動);拖曳後不要觸發卡片的點擊
+  const onPointerDown = (e) => {
+    if (e.pointerType !== 'mouse') return;
+    drag.current = { x: e.clientX, left: ref.current.scrollLeft };
+    moved.current = false;
+  };
+  const onPointerMove = (e) => {
+    if (!drag.current) return;
+    const dx = e.clientX - drag.current.x;
+    if (Math.abs(dx) > 4) moved.current = true;
+    if (moved.current) ref.current.scrollLeft = drag.current.left - dx;
+  };
+  const end = () => { drag.current = null; };
+  const onClickCapture = (e) => { if (moved.current) { e.stopPropagation(); moved.current = false; } };
+
+  return (
+    <div
+      ref={ref}
+      className="chip-row"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={end}
+      onPointerLeave={end}
+      onClickCapture={onClickCapture}
+      style={{
+        display: 'flex', gap: 8, overflowX: 'auto', flex: 1, minWidth: 0, touchAction: 'pan-x pan-y',
+        // 延伸到卡片右側邊緣,讓還有班次時能看到「露出來」的一截
+        marginRight: 'calc(var(--card-padding, 12px) * -1)', paddingRight: 'var(--card-padding, 12px)', paddingBottom: 2,
+      }}
+    >
+      {React.Children.map(children, (c) => <div style={{ flex: '0 0 108px', minWidth: 0 }}>{c}</div>)}
+    </div>
+  );
+}
+
+const normStation = (x) => String(x || '').replace(/臺/g, '台').replace(/站$/, '').trim();
+// 班次的終點站屬於本站所在的哪一條路線(找不到回傳 null)
+export const lineOfDestination = (station, dest) => {
+  const d = normStation(dest);
+  return linesOfStation(station).find((c) => (LINES[c]?.stations || []).some((n) => normStation(n) === d)) || null;
+};
+
+// 依路線分行:每條路線一行,同一路線的各方向班次排在同一行
+export function LineRows({ name, items, extra }) {
+  const order = linesOfStation(name);
+  const groups = {};
+  items.forEach((it) => {
+    const c = it.Scheduled && it.Express !== undefined ? 'A' : lineOfDestination(name, it.DestinationName) || '_';
+    (groups[c] = groups[c] || []).push(it);
+  });
+  const keys = [...order.filter((c) => groups[c]), ...Object.keys(groups).filter((c) => !order.includes(c))];
+  return (
+    <Flex direction="column" gap="2">
+      {keys.map((c) => {
+        const row = <ChipRow>{groups[c].map((item, i) => <TrainChip key={i} item={item} />)}</ChipRow>;
+        if (c === 'A') return <AirportBlock key={c} chips={row} extra={extra} />;
+        return (
+          <div key={c} style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
+            {keys.length > 1 && c !== '_' && <LineStrip code={c} />}
+            {row}
+          </div>
+        );
+      })}
+    </Flex>
+  );
+}
+
 // 整天時刻表(機場線):浮動視窗,依終點站分組,已過的班次變淡,下一班標示
-function FullDaySchedule({ name }) {
+export function FullDaySchedule({ name }) {
   const [open, setOpen] = useState(false);
   const [groups, setGroups] = useState(null);
   const [err, setErr] = useState(false);
@@ -210,7 +304,7 @@ function FullDaySchedule({ name }) {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger>
-        <Button size="1" variant="soft" color="gray" style={{ marginTop: 8 }}>查看整天時刻表</Button>
+        <Button size="1" variant="ghost" color="gray" style={{ padding: 0, margin: 0, height: 18, minHeight: 0, fontSize: 12 }}>查看整天時刻表</Button>
       </Dialog.Trigger>
       <Dialog.Content style={{ maxWidth: 440, maxHeight: '80vh', overflowY: 'auto' }}>
         <Flex justify="between" align="center" mb="2">
@@ -261,7 +355,7 @@ function FullDaySchedule({ name }) {
 
 // 與北捷共站的機場線站(台北車站、三重、新北產業園區):在同一張卡片內顯示機場線班次
 export const hasSharedAirport = (name) => linesOfStation(name).includes('A') && !isAirportOnly(name);
-export function SharedAirportSection({ name }) {
+export function SharedAirportSection({ name, fullDay = false }) {
   const [list, setList] = useState(null);
   useEffect(() => {
     const load = () => fetchAirportSchedule(name).then(setList).catch(() => setList([]));
@@ -271,18 +365,16 @@ export function SharedAirportSection({ name }) {
   }, [name]);
   if (!list) return null;
   return (
-    <>
-      <Flex align="center" gap="2" mt="2" mb="1" wrap="wrap">
-        <LineChip code="A" />
-        <Text size="1" color="gray">機場線時刻表</Text>
-        <TypeLegend />
-      </Flex>
-      {list.length > 0 ? (
-        <ChipGrid>{list.map((item, i) => <TrainChip key={`a${i}`} item={item} />)}</ChipGrid>
-      ) : (
-        <Text size="1" color="gray" as="div">{AIRPORT_PREVIEW_MINUTES} 分鐘內沒有機場線班次</Text>
-      )}
-    </>
+    <div style={{ marginTop: 8 }}>
+      <AirportBlock
+        chips={list.length > 0 ? (
+          <ChipRow>{list.map((item, i) => <TrainChip key={`a${i}`} item={item} />)}</ChipRow>
+        ) : (
+          <Text size="1" color="gray" as="div">{AIRPORT_PREVIEW_MINUTES} 分鐘內沒有機場線班次</Text>
+        )}
+        extra={fullDay ? <FullDaySchedule name={name} /> : null}
+      />
+    </div>
   );
 }
 
@@ -295,19 +387,13 @@ function StationCard({ name, onRemove, isFav, onFav }) {
     setDataRaw(d);
     try { if (Array.isArray(d)) sessionStorage.setItem('mrtLive:' + name, JSON.stringify(d)); } catch (e) { /* ignore */ }
   };
-  const [airport, setAirport] = useState(null); // 與北捷共站時,另外顯示機場線時刻表
-  const sharedAirport = linesOfStation(name).includes('A') && !isAirportOnly(name);
 
   useEffect(() => {
-    setAirport(null);
-    const load = () => {
-      fetchRealtimeData(name, setData);
-      if (sharedAirport) fetchAirportSchedule(name).then(setAirport).catch(() => setAirport([]));
-    };
+    const load = () => fetchRealtimeData(name, setData);
     load();
     const timerId = setInterval(load, 10000); // 背景每 10 秒更新,不在卡片上顯示倒數
     return () => clearInterval(timerId);
-  }, [name, sharedAirport]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Card>
@@ -326,44 +412,27 @@ function StationCard({ name, onRemove, isFav, onFav }) {
         </Flex>
       </Flex>
 
-      {isAirportOnly(name) && (
-        <Flex align="center" gap="2" wrap="wrap" mb="2">
-          <Text size="1" color="gray">機場線時刻表</Text>
-          <TypeLegend />
-        </Flex>
-      )}
       {isSlashStation(name) && data && data.length > 0 && data[0].Scheduled && <Text size="1" color="gray" as="div" mb="1">此站暫無即時資料,顯示時刻表(接下來的班次)</Text>}
       {data === null && <Text color="gray">載入中…</Text>}
       {data && data.length === 0 && (
         <Text color="gray">{isAirportOnly(name) ? `${AIRPORT_PREVIEW_MINUTES} 分鐘內沒有班次(可查看整天時刻表)` : '目前無列車資料'}</Text>
       )}
       {data && data.length > 0 && (
-        <ChipGrid>{data.map((item, index) => <TrainChip key={index} item={item} />)}</ChipGrid>
+        <LineRows name={name} items={data} extra={isAirportOnly(name) ? <FullDaySchedule name={name} /> : null} />
       )}
 
-      {isAirportOnly(name) && <FullDaySchedule name={name} />}
-
-      {sharedAirport && airport && (
-        <>
-          <Flex align="center" gap="1" mt="2" mb="1">
-            <LineChip code="A" />
-            <Text size="1" color="gray">機場線時刻表</Text>
-            <TypeLegend />
-          </Flex>
-          {airport.length > 0 ? (
-            <ChipGrid>{airport.map((item, index) => <TrainChip key={`a${index}`} item={item} />)}</ChipGrid>
-          ) : (
-            <Text size="1" color="gray" as="div">{AIRPORT_PREVIEW_MINUTES} 分鐘內沒有機場線班次</Text>
-          )}
-          <FullDaySchedule name={name} />
-        </>
+      {isAirportOnly(name) && !(data && data.length > 0) && (
+        <AirportBlock chips={null} extra={<FullDaySchedule name={name} />} />
       )}
+
+      {hasSharedAirport(name) && <SharedAirportSection name={name} fullDay />}
     </Card>
   );
 }
 
 // ---------- 頁面 ----------
 const STORAGE_KEY = 'mrtStations';
+const LOCATED_KEY = 'mrtLocated'; // 由「定位最近車站」加入的卡片
 const loadStations = (fallback) => {
   try {
     const v = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -401,7 +470,18 @@ export function MRT({
         const route = findStationRoute(best.n);
         if (route) handleRouteChange(route);
         handleStationChange(best.n);
-        if (!picked.includes(best.n)) savePicked([...picked, best.n]);
+        // 重複定位時「抽換」定位出來的那張卡片,不要一直新增:
+        // 先移除上一次定位加入的卡片,再把這次最近的站放到最前面。
+        const prev = localStorage.getItem(LOCATED_KEY);
+        const rest = picked.filter((n) => n !== prev);
+        if (rest.includes(best.n)) {
+          // 這站原本就是手動選的卡片:不標記為「定位卡片」,之後不會被換掉
+          localStorage.removeItem(LOCATED_KEY);
+          savePicked(rest);
+        } else {
+          localStorage.setItem(LOCATED_KEY, best.n);
+          savePicked([best.n, ...rest]);
+        }
         setLocMsg(`最近的車站:${best.n}(${fmtDistance(best.d)})`);
       },
       () => setLocMsg('無法取得定位,請確認瀏覽器已允許定位權限'),
@@ -418,6 +498,8 @@ export function MRT({
 
   // 點車站:未選取就加入,已選取就移除
   const toggleStation = (name) => {
+    // 使用者自己動過這張卡片,就不再算「定位卡片」(之後定位不會把它換掉)
+    if (name === localStorage.getItem(LOCATED_KEY)) localStorage.removeItem(LOCATED_KEY);
     if (picked.includes(name)) {
       savePicked(picked.filter((n) => n !== name));
     } else {
