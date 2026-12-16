@@ -85,10 +85,14 @@ footer {
   z-index: 10;
 }
 
+:root {
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 .flex-grow {
   padding-top: 3.5rem;
   /* 預留 header 高度 */
-  padding-bottom: calc(5rem + 6px);
+  padding-bottom: calc(4rem + var(--safe-bottom));
   /* 預留 footer 高度 */
 }
 
@@ -98,9 +102,9 @@ footer {
   justify-content: space-around;
   align-items: center;
   box-sizing: border-box;
-  /* 離底部多留 6px,避免碰到 iOS 的底部手勢列 */
-  height: calc(4rem + 12px);
-  padding-bottom: calc(12px);
+  /* 底部避開 iOS 手勢列:統一使用 safe area */
+  height: calc(4rem + var(--safe-bottom));
+  padding-bottom: var(--safe-bottom);
   background: rgba(0, 0, 0, 0.9);
   border-top: 1px solid #000000;
   backdrop-filter: blur(10px);

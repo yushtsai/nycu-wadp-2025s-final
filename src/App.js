@@ -1,6 +1,6 @@
 // App.js
 import './App.css';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, startTransition } from 'react';
 
 // 外部 UI 與 icon 套件
 import { Grid } from '@radix-ui/themes';
@@ -33,6 +33,9 @@ function App() {
   // Lifted state
   const [selectedRoute, setSelectedRoute] = useState(localStorage.getItem('selectedRoute') || 'Blue');
   const [selectedStation, setSelectedStation] = useState(localStorage.getItem('selectedStation') || '忠孝新生');
+
+  // 切換頁面用 transition:較重的頁面在背景渲染時,點擊仍能立即回應
+  const goMode = (m) => startTransition(() => setMode(m));
 
   const handleStationChange = (newValue) => {
     localStorage.setItem('selectedStation', newValue);
@@ -143,28 +146,28 @@ function App() {
         <footer className="tab-bar">
           <button
             className={`tab-button ${mode === 'Home' ? 'active' : ''}`}
-            onClick={() => setMode('Home')}
+            onClick={() => goMode('Home')}
           >
             <HomeIcon size={20} />
             Home
           </button>
           <button
             className={`tab-button ${mode === 'MRT' ? 'active' : ''}`}
-            onClick={() => setMode('MRT')}
+            onClick={() => goMode('MRT')}
           >
             <TrainFront size={20} />
             MRT
           </button>
           <button
             className={`tab-button ${mode === 'Bus' ? 'active' : ''}`}
-            onClick={() => setMode('Bus')}
+            onClick={() => goMode('Bus')}
           >
             <BusIcon size={20} />
             Bus
           </button>
           <button
             className={`tab-button ${mode === 'Favorite' ? 'active' : ''}`}
-            onClick={() => setMode('Favorite')}
+            onClick={() => goMode('Favorite')}
           >
             <Star size={20} />
             Favorite

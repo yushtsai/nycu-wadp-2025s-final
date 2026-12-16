@@ -73,6 +73,10 @@ function StationCell({ name, info, first, last, selected, onSelect }) {
         borderRadius: 6, padding: '4px 0 6px', background: selected ? 'var(--accent-a4)' : 'transparent',
       }}
     >
+      {/* 轉乘路線標籤:放在圓點上方(固定高度,讓所有站的圓點對齊) */}
+      <Flex direction="column" gap="1" align="center" justify="end" style={{ minHeight: 38, marginBottom: 4 }}>
+        {others.map((c) => <LineChip key={c} code={c} />)}
+      </Flex>
       {/* 橫線 + 站點圓點 */}
       <div style={{ position: 'relative', width: '100%', height: 20 }}>
         <div style={{ position: 'absolute', top: 8, height: 4, background: info.hex, left: first ? '50%' : 0, right: last ? '50%' : 0 }} />
@@ -93,9 +97,6 @@ function StationCell({ name, info, first, last, selected, onSelect }) {
       >
         {name}
       </span>
-      <Flex direction="column" gap="1" mt="1" align="center">
-        {others.map((c) => <LineChip key={c} code={c} />)}
-      </Flex>
     </div>
   );
 }

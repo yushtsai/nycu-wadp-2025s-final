@@ -61,6 +61,16 @@ function BusFavCard({ fav, dist, eta, onClick }) {
   );
 }
 
+// 放在元件外:若定義在 Home 裡面,每次更新都會被當成新元件,整個區塊會被卸載重建
+function Section({ title, icon, children }) {
+  return (
+    <Flex direction="column" gap="2">
+      <Flex align="center" gap="1">{icon}<Text size="2" weight="bold" color="gray">{title}</Text></Flex>
+      {children}
+    </Flex>
+  );
+}
+
 export default function Home({ user, onOpenMrt, onOpenBus }) {
   const [loc, setLoc] = useState(() => parseLoc(localStorage.getItem('location')));
   const [locMsg, setLocMsg] = useState('');
@@ -167,13 +177,6 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
         onClick={() => onOpenBus(it.fav.route, it.fav.city, { direction: it.fav.direction, stopUID: it.fav.stopUID })}
       />
     );
-
-  const Section = ({ title, icon, children }) => (
-    <Flex direction="column" gap="2">
-      <Flex align="center" gap="1">{icon}<Text size="2" weight="bold" color="gray">{title}</Text></Flex>
-      {children}
-    </Flex>
-  );
 
   return (
     <div className="App">
