@@ -366,3 +366,14 @@ export const fetchMetroTravelTimes = async () => {
 // 站點位置固定不變,直接使用內建資料(避免首頁每次都呼叫 TDX 而被限流)
 export const fetchMetroStationPositions = async () => STATION_POS;
 
+
+// ---- API 狀態檢查用(直接送出請求,不走排隊/重試,才能如實呈現限流等狀況) ----
+export const tdxProbe = async (url) => {
+    const auth = await getCachedAuth();
+    const r = await axios.get(url, { ...auth, timeout: 10000 });
+    return r.data;
+};
+export const forceTdxToken = async () => {
+    cachedAuth = null; // 強制重新取得 token
+    return getCachedAuth();
+};

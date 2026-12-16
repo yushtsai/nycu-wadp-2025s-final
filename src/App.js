@@ -4,7 +4,7 @@ import React, { useState, useEffect, startTransition } from 'react';
 
 // 外部 UI 與 icon 套件
 import { Grid } from '@radix-ui/themes';
-import { Home as HomeIcon, TrainFront, Star, Bus as BusIcon } from 'lucide-react';
+import { Home as HomeIcon, TrainFront, Star, Bus as BusIcon, Activity } from 'lucide-react';
 
 // 自訂元件
 import { BrandHeader } from './Header';
@@ -14,12 +14,13 @@ import BusPage from './BusPage';
 import LoginPage from './LoginPage';
 import RegisterPage from './RegisterPage';
 import FavoritePage from './FavoritePage';
+import Status from './Status';
 
 import { InstallBanner, DesktopSide } from './InstallGuide';
 import { findStationRoute } from './utils';
 
 // 分頁:Home(收藏 + 附近) / MRT / Bus / Favorite
-const MODES = ['Home', 'MRT', 'Bus', 'Favorite'];
+const MODES = ['Home', 'MRT', 'Bus', 'Favorite', 'Status'];
 const initialMode = () => {
   const m = localStorage.getItem('mode');
   return MODES.includes(m) ? m : 'Home';
@@ -136,7 +137,8 @@ function App() {
                   />
                 )}
                 {mode === 'Bus' && <BusPage />}
-                {mode === 'Favorite' && <FavoritePage user={user} />}
+                {mode === 'Favorite' && <FavoritePage user={user} onOpenMrt={openMrt} onOpenBus={openBus} />}
+                {mode === 'Status' && <Status />}
               </>
             )}
           </Grid>
@@ -171,6 +173,13 @@ function App() {
           >
             <Star size={20} />
             Favorite
+          </button>
+          <button
+            className={`tab-button ${mode === 'Status' ? 'active' : ''}`}
+            onClick={() => goMode('Status')}
+          >
+            <Activity size={20} />
+            Info
           </button>
         </footer>
 

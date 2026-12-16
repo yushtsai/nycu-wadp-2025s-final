@@ -1,176 +1,138 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Text, Button, Flex, Select, Grid } from '@radix-ui/themes';
-import { Plus } from 'lucide-react';
-import { fetchRealtimeData } from './utils';
+import { Card, Text, Button, Flex, Badge, IconButton } from '@radix-ui/themes';
+import { Cross2Icon } from '@radix-ui/react-icons';
+import { Train, Bus as BusIcon } from 'lucide-react';
+import { fetchRealtimeData, fetchRouteETA } from './utils';
+import { useBusFavorites, etaInfo, cityName, favId } from './BusExtras';
+import { useMetroFavorites } from './metroFavorites';
+import { LineChip, TrainChip, ChipGrid } from './MRT';
+import { linesOfStation } from './mrtRouting';
+import usePersistentState from './usePersistentState';
 
-const API_BASE_URL = process.env.REACT_APP_USER_API_URL;
+const REFRESH_MS = 15000;
 
-const FavoritePage = ({ user }) => {
-  const [routes, setRoutes] = useState([]);
-  const [selectedRouteId, setSelectedRouteId] = useState(null);
-  const [selectedStationId, setSelectedStationId] = useState(null);
-  const [showDialog, setShowDialog] = useState(false);
-  const [favorites, setFavorites] = useState([]);
-  const [favoriteData, setFavoriteData] = useState({});
+const RemoveButton = ({ label, onClick }) => (
+  <IconButton
+    size="1" variant="ghost" color="gray" aria-label={label}
+    onClick={(e) => { e.stopPropagation(); onClick(); }}
+  >
+    <Cross2Icon />
+  </IconButton>
+);
+
+function MrtFavCard({ name, live, onOpen, onRemove }) {
+  return (
+    <Card style={{ cursor: 'pointer' }} onClick={onOpen}>
+      <Flex justify="between" align="center" mb="2" gap="2">
+        <Flex align="center" gap="2" style={{ minWidth: 0 }}>
+          <Text size="4" weight="bold">{name}</Text>
+          <Flex gap="1">{linesOfStation(name).map((c) => <LineChip key={c} code={c} />)}</Flex>
+        </Flex>
+        <RemoveButton label={`取消收藏 ${name}`} onClick={onRemove} />
+      </Flex>
+      {live === undefined && <Text color="gray">載入中…</Text>}
+      {live && live.length === 0 && <Text color="gray">目前無列車資料</Text>}
+      {live && live.length > 0 && <ChipGrid>{live.map((it, i) => <TrainChip key={i} item={it} />)}</ChipGrid>}
+    </Card>
+  );
+}
+
+function BusFavCard({ fav, eta, onOpen, onRemove }) {
+  const info = etaInfo(eta);
+  return (
+    <Card style={{ cursor: 'pointer' }} onClick={onOpen}>
+      <Flex justify="between" align="center" gap="2">
+        <Flex direction="column" style={{ minWidth: 0, textAlign: 'left' }}>
+          <Text size="3" weight="bold">{fav.stopName}</Text>
+          <Text size="1" color="gray">{fav.route} 往 {fav.dirLabel} · {cityName(fav.city)}</Text>
+        </Flex>
+        <Flex align="center" gap="2">
+          <Badge color={info.color} variant={info.soon ? 'solid' : 'soft'}>{info.text}</Badge>
+          <RemoveButton label={`取消收藏 ${fav.stopName}`} onClick={onRemove} />
+        </Flex>
+      </Flex>
+    </Card>
+  );
+}
+
+const Header = ({ icon, title, count }) => (
+  <Flex align="center" gap="1" mt="2">
+    {icon}<Text size="2" weight="bold" color="gray">{title}({count})</Text>
+  </Flex>
+);
+
+const FavoritePage = ({ user, onOpenMrt, onOpenBus }) => {
+  const [filter, setFilter] = usePersistentState('favFilter', 'all'); // all | mrt | bus
+  const { names: mrtFavs, toggle: toggleMrt } = useMetroFavorites(user);
+  const { favs: busFavs, toggle: toggleBus } = useBusFavorites();
+  const [live, setLive] = useState({});
+  const [busEta, setBusEta] = useState({});
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/routes`)
-      .then(res => res.json())
-      .then(data => setRoutes(data))
-      .catch(err => console.error("載入路線失敗", err));
+    const t = setInterval(() => setTick((x) => x + 1), REFRESH_MS);
+    return () => clearInterval(t);
   }, []);
 
   useEffect(() => {
-    const userId = localStorage.getItem('userId');
-    if (!userId) return;
+    mrtFavs.forEach((n) => fetchRealtimeData(n, (d) => setLive((p) => ({ ...p, [n]: d }))));
+  }, [mrtFavs, tick]);
 
-    fetch(`${API_BASE_URL}/users/${userId}/favorites`)
-      .then(res => res.json())
-      .then(data => {
-        setFavorites(data);
-        data.forEach(station => {
-          fetchRealtimeData(station.name, (realData) => {
-            setFavoriteData(prev => ({
-              ...prev,
-              [station.name]: realData
-            }));
-          });
-        });
-      })
-      .catch(err => console.error("載入收藏站牌失敗", err));
-  }, []);
+  useEffect(() => {
+    [...new Set(busFavs.map((f) => `${f.city}|${f.route}`))].forEach((k) => {
+      const [city, route] = k.split('|');
+      fetchRouteETA(route, city).then((l) => setBusEta((p) => ({ ...p, [k]: l }))).catch(() => {});
+    });
+  }, [busFavs, tick]);
 
-  const handleAddFavorite = () => {
-    const userId = localStorage.getItem('userId');
-    if (!userId || !selectedStationId) return alert("請先選擇路線與站牌");
-
-    fetch(`${API_BASE_URL}/users/${userId}/favorites/${selectedStationId}`, {
-      method: 'POST',
-    })
-      .then(res => {
-        if (res.ok) {
-          alert("已加入常用站牌！");
-          setShowDialog(false);
-          return fetch(`${API_BASE_URL}/users/${userId}/favorites`)
-            .then(res => res.json())
-            .then(data => {
-              setFavorites(data);
-              data.forEach(station => {
-                fetchRealtimeData(station.name, (realData) => {
-                  setFavoriteData(prev => ({
-                    ...prev,
-                    [station.name]: realData
-                  }));
-                });
-              });
-            });
-        } else {
-          throw new Error("新增失敗");
-        }
-      })
-      .catch(() => alert("無法新增，請稍後再試"));
-  };
-
-  const handleDeleteFavorite = (stationId) => {
-    const userId = localStorage.getItem('userId');
-    if (!userId) return alert("請先登入");
-
-    fetch(`${API_BASE_URL}/users/${userId}/favorites/${stationId}`, {
-      method: 'DELETE',
-    })
-      .then(res => {
-        if (res.ok) {
-          alert("已移除常用站牌！");
-          setFavorites(prev => prev.filter(f => f.id !== stationId));
-          setFavoriteData(prev => {
-            const updated = { ...prev };
-            const deletedName = favorites.find(f => f.id === stationId)?.name;
-            if (deletedName) delete updated[deletedName];
-            return updated;
-          });
-        } else {
-          throw new Error("刪除失敗");
-        }
-      })
-      .catch(() => alert("無法刪除，請稍後再試"));
-  };
-
-  const selectedRoute = routes.find(route => route.id === Number(selectedRouteId));
+  const showMrt = filter !== 'bus';
+  const showBus = filter !== 'mrt';
+  const empty = (!showMrt || mrtFavs.length === 0) && (!showBus || busFavs.length === 0);
 
   return (
-    <Flex direction="column" gap="4" p="4">
+    <Flex direction="column" gap="3" p="4">
       <Flex justify="between" align="center">
-        <Text size="5" weight="bold">我的常用站牌</Text>
-        <Button variant="soft" onClick={() => setShowDialog(true)}>
-          <Plus size={16} /> 加入
-        </Button>
+        <Text size="5" weight="bold">常用站牌</Text>
+        <Flex gap="1">
+          {[['all', '全部'], ['mrt', '捷運'], ['bus', '公車']].map(([k, label]) => (
+            <Button key={k} size="1" variant={filter === k ? 'solid' : 'soft'} color={filter === k ? 'indigo' : 'gray'} onClick={() => setFilter(k)}>
+              {label}
+            </Button>
+          ))}
+        </Flex>
       </Flex>
 
-      <Grid gap="3">
-        {favorites.map(fav => (
-          <Card key={fav.id}>
-            <Flex justify="between" align="center" mb="2">
-              <Text size="4" weight="bold">{fav.name}</Text>
-              <Button
-                variant="ghost"
-                color="red"
-                onClick={() => handleDeleteFavorite(fav.id)}
-                size="1"
-              >
-                移除
-              </Button>
-            </Flex>
-            {(favoriteData[fav.name]?.length > 0) ? (
-              favoriteData[fav.name].map((item, index) => (
-                <Flex key={index} justify="between">
-                  <Text>往 {item.DestinationName.replace(/(站)?$/, '')}</Text>
-                  <Text color="gray">{item.CountDown}</Text>
-                </Flex>
-              ))
-            ) : (
-              <Text color="gray">載入中或無資料</Text>
-            )}
-          </Card>
-        ))}
-      </Grid>
-
-      {showDialog && (
+      {empty && (
         <Card>
-          <Flex direction="column" gap="3">
-            <Text weight="bold">選擇路線</Text>
-            <Select.Root onValueChange={setSelectedRouteId}>
-              <Select.Trigger placeholder="請選擇路線" />
-              <Select.Content>
-                {routes.map(route => (
-                  <Select.Item key={route.id} value={String(route.id)}>
-                    {route.name}
-                  </Select.Item>
-                ))}
-              </Select.Content>
-            </Select.Root>
-
-            {selectedRoute && (
-              <>
-                <Text weight="bold">選擇站牌</Text>
-                <Select.Root onValueChange={setSelectedStationId}>
-                  <Select.Trigger placeholder="請選擇站牌" />
-                  <Select.Content>
-                    {selectedRoute.stations.map(station => (
-                      <Select.Item key={station.id} value={String(station.id)}>
-                        {station.name}
-                      </Select.Item>
-                    ))}
-                  </Select.Content>
-                </Select.Root>
-              </>
-            )}
-
-            <Flex justify="end" gap="2" mt="3">
-              <Button variant="soft" color="gray" onClick={() => setShowDialog(false)}>取消</Button>
-              <Button variant="solid" color="green" onClick={handleAddFavorite}>加入</Button>
-            </Flex>
-          </Flex>
+          <Text size="2" color="gray">
+            還沒有收藏。在 MRT 頁點車站卡片的星號收藏捷運站,在 Bus 頁點站牌的星號收藏公車站牌。
+            {user ? '' : '登入後,捷運收藏會同步到你的帳號。'}
+          </Text>
         </Card>
+      )}
+
+      {showMrt && mrtFavs.length > 0 && (
+        <>
+          <Header icon={<Train size={14} />} title="捷運" count={mrtFavs.length} />
+          {mrtFavs.map((name) => (
+            <MrtFavCard key={name} name={name} live={live[name]} onOpen={() => onOpenMrt?.(name)} onRemove={() => toggleMrt(name)} />
+          ))}
+        </>
+      )}
+
+      {showBus && busFavs.length > 0 && (
+        <>
+          <Header icon={<BusIcon size={14} />} title="公車" count={busFavs.length} />
+          {busFavs.map((f) => (
+            <BusFavCard
+              key={favId(f)}
+              fav={f}
+              eta={(busEta[`${f.city}|${f.route}`] || []).find((e) => e.StopUID === f.stopUID && e.Direction === f.direction)}
+              onOpen={() => onOpenBus?.(f.route, f.city, { direction: f.direction, stopUID: f.stopUID })}
+              onRemove={() => toggleBus(f)}
+            />
+          ))}
+        </>
       )}
     </Flex>
   );
