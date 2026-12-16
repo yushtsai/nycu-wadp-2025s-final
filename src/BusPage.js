@@ -1,3 +1,4 @@
+import usePersistentState from './usePersistentState';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Card, Text, Button, Grid, TextField, IconButton, Badge, Flex, Box } from '@radix-ui/themes';
 import { MagnifyingGlassIcon, UpdateIcon } from '@radix-ui/react-icons';
@@ -140,14 +141,16 @@ export function BusPage() {
   const [input, setInput] = useState(localStorage.getItem('busNumber') || DEFAULT_BUS);
   const [busNumber, setBusNumber] = useState(input);
   const [city, setCity] = useState(localStorage.getItem('busCity') || 'NewTaipei');
-  const [tab, setTab] = useState('stops'); // 'stops' | 'info'
+  const [tab, setTab] = usePersistentState('busTab', 'stops'); // 'stops' | 'info'
   const [showNearby, setShowNearby] = useState(false);
   const { favs, isFav, toggle } = useBusFavorites();
   const pendingStop = useRef(initOpen?.stopUID ?? null);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [direction, setDirection] = useState(initOpen?.direction ?? 0);
+  const [direction, setDirection] = usePersistentState('busDirection', 0);
+  // 從首頁/收藏點進來時以指定方向為準
+  useEffect(() => { if (initOpen?.direction !== undefined) setDirection(initOpen.direction); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [expandedStop, setExpandedStop] = useState(null);
   const [selectedPlate, setSelectedPlate] = useState(null);
   const [updatedAt, setUpdatedAt] = useState(null);

@@ -50,6 +50,30 @@ export const fetchAirportSchedule = async (name, perDest = 2, op = 'TYMC') => {
         .sort((a, b) => a.Minutes - b.Minutes);
 };
 
+// 整天時刻表:依終點站分組,每班標出是否已過、距離現在幾分鐘
+export const fetchFullDaySchedule = async (name, op = 'TYMC') => {
+    const tables = await loadAirportTimetable(name, op);
+    const today = dayKeys[new Date().getDay()];
+    const now = new Date();
+    const nowMin = minutesOf(`${now.getHours()}:${now.getMinutes()}`);
+    const byDest = {};
+    tables
+        .filter((t) => !t.ServiceDay || t.ServiceDay[today] === undefined || t.ServiceDay[today] === true || t.ServiceDay[today] === 1)
+        .forEach((t) => (t.Timetables || []).forEach((tt) => {
+            const time = (tt.DepartureTime || tt.ArrivalTime || '').slice(0, 5);
+            if (!time) return;
+            const dest = tt.DestinationStationName?.Zh_tw || tt.DestinationStaionName?.Zh_tw || t.DestinationStationName?.Zh_tw || '';
+            const m = minutesOf(time);
+            (byDest[dest] = byDest[dest] || []).push({ time, minutes: m - nowMin, past: m < nowMin });
+        }));
+    return Object.entries(byDest).map(([dest, times]) => ({
+        dest,
+        times: times
+            .sort((a, b) => minutesOf(a.time) - minutesOf(b.time))
+            .filter((t, i, arr) => i === 0 || t.time !== arr[i - 1].time),
+    }));
+};
+
 const fetchAirportRealtime = async (name, setRealTimeData) => {
     try {
         setRealTimeData(await fetchAirportSchedule(name));

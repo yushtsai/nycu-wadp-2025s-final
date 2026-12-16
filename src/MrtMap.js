@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Card, Text, Button, Flex, IconButton } from '@radix-ui/themes';
 import { Plus, Minus } from 'lucide-react';
 import { LINES, linesOfStation, loadGraphs, graphHasStation, timesFrom } from './mrtRouting';
+import usePersistentState from './usePersistentState';
 import { MAP_XY, MAP_PATHS, pathPoints } from './mrtMapData';
 
 const PAD = 70;
@@ -37,9 +38,9 @@ const LABEL_SIDE = (() => {
 
 export default function MrtMap() {
   const [graphs, setGraphs] = useState(null);
-  const [origin, setOrigin] = useState(null);
-  const [zoom, setZoom] = useState(1);
-  const [lineFilter, setLineFilter] = useState(null); // 只強調某條線
+  const [origin, setOrigin] = usePersistentState('mrtMapOrigin', null);
+  const [zoom, setZoom] = usePersistentState('mrtMapZoom', 1);
+  const [lineFilter, setLineFilter] = usePersistentState('mrtMapFilter', null); // 只強調某條線
   const box = useRef(null);
   const [cw, setCw] = useState(360); // 容器寬度(px),讓文字與圓點維持固定的螢幕尺寸
 
@@ -145,7 +146,7 @@ export default function MrtMap() {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stationNames = useMemo(() => Object.keys(MAP_XY).filter((n) => linesOfStation(n).length > 0), []);
 

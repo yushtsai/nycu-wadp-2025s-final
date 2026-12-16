@@ -5,8 +5,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Card, Text, Button, Grid, Flex, Box, IconButton } from '@radix-ui/themes';
 import { Cross2Icon, ChevronUpIcon, ChevronDownIcon, Crosshair2Icon } from '@radix-ui/react-icons';
 import { Star } from 'lucide-react';
-import { fetchRealtimeData, fetchAirportSchedule, isAirportOnly } from './utils.js';
+import { fetchRealtimeData, fetchAirportSchedule, fetchFullDaySchedule, isAirportOnly } from './utils.js';
 import MrtMap from './MrtMap.js';
+import usePersistentState from './usePersistentState.js';
 import { useMetroFavorites } from './metroFavorites.js';
 import { LINES, LINE_BY_KEY, linesOfStation, haversine, fmtDistance } from './mrtRouting.js';
 import STATION_POS from './mrtStationPos.json';
@@ -176,13 +177,66 @@ export const ChipGrid = ({ children }) => (
   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 8 }}>{children}</div>
 );
 
+// 整天時刻表(機場線):依終點站分組,已過的班次變淡,下一班標示
+function FullDaySchedule({ name }) {
+  const [open, setOpen] = useState(false);
+  const [groups, setGroups] = useState(null);
+  const [err, setErr] = useState(false);
+
+  useEffect(() => {
+    if (!open || groups) return;
+    fetchFullDaySchedule(name).then(setGroups).catch(() => setErr(true));
+  }, [open, groups, name]);
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <Button size="1" variant="ghost" color="gray" onClick={() => setOpen(!open)}>
+        {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
+        {open ? '收起整天時刻表' : '查看整天時刻表'}
+      </Button>
+      {open && err && <Text size="1" color="gray" as="div" mt="1">時刻表載入失敗,請稍後再試</Text>}
+      {open && !err && !groups && <Text size="1" color="gray" as="div" mt="1">載入中…</Text>}
+      {open && groups && groups.length === 0 && <Text size="1" color="gray" as="div" mt="1">今日沒有班次資料</Text>}
+      {open && groups && groups.map((g) => {
+        const nextIdx = g.times.findIndex((t) => !t.past);
+        return (
+          <div key={g.dest} style={{ marginTop: 8 }}>
+            <Text size="1" weight="bold" as="div" style={{ textAlign: 'left' }}>往 {g.dest.replace(/(站)?$/, '')}({g.times.length} 班)</Text>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+              {g.times.map((t, i) => (
+                <span
+                  key={t.time + i}
+                  style={{
+                    fontFamily: 'monospace', fontSize: 12, padding: '2px 6px', borderRadius: 6,
+                    border: `1px solid ${i === nextIdx ? 'var(--indigo-9)' : 'var(--gray-a5)'}`,
+                    background: i === nextIdx ? 'var(--indigo-a4)' : 'transparent',
+                    opacity: t.past ? 0.4 : 1, fontWeight: i === nextIdx ? 700 : 400,
+                  }}
+                >
+                  {t.time}
+                </span>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function StationCard({ name, onRemove, isFav, onFav }) {
-  const [data, setData] = useState(null);
+  // 上次的資料先顯示(同一工作階段),重新整理後不會空白
+  const [data, setDataRaw] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('mrtLive:' + name)); } catch (e) { return null; }
+  });
+  const setData = (d) => {
+    setDataRaw(d);
+    try { if (Array.isArray(d)) sessionStorage.setItem('mrtLive:' + name, JSON.stringify(d)); } catch (e) { /* ignore */ }
+  };
   const [airport, setAirport] = useState(null); // 與北捷共站時,另外顯示機場線時刻表
   const sharedAirport = linesOfStation(name).includes('A') && !isAirportOnly(name);
 
   useEffect(() => {
-    setData(null);
     setAirport(null);
     const load = () => {
       fetchRealtimeData(name, setData);
@@ -191,7 +245,7 @@ function StationCard({ name, onRemove, isFav, onFav }) {
     load();
     const timerId = setInterval(load, 10000); // 背景每 10 秒更新,不在卡片上顯示倒數
     return () => clearInterval(timerId);
-  }, [name, sharedAirport]);
+  }, [name, sharedAirport]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Card>
@@ -220,6 +274,8 @@ function StationCard({ name, onRemove, isFav, onFav }) {
         <ChipGrid>{data.map((item, index) => <TrainChip key={index} item={item} />)}</ChipGrid>
       )}
 
+      {isAirportOnly(name) && <FullDaySchedule name={name} />}
+
       {sharedAirport && airport && airport.length > 0 && (
         <>
           <Flex align="center" gap="1" mt="2" mb="1">
@@ -227,6 +283,7 @@ function StationCard({ name, onRemove, isFav, onFav }) {
             <Text size="1" color="gray">機場線時刻表</Text>
           </Flex>
           <ChipGrid>{airport.map((item, index) => <TrainChip key={`a${index}`} item={item} />)}</ChipGrid>
+          <FullDaySchedule name={name} />
         </>
       )}
     </Card>
@@ -250,7 +307,7 @@ export function MRT({
   handleStationChange,
   handleRouteChange,
 }) {
-  const [view, setView] = useState('line'); // 'line' | 'map'
+  const [view, setView] = usePersistentState('mrtView', 'line'); // 'line' | 'map'
   const [showLine, setShowLine] = useState(() => localStorage.getItem('mrtShowLine') !== '0'); // 路線圖可收合
   const { isFav, toggle: toggleFav } = useMetroFavorites(user);
   const [picked, setPicked] = useState(() => loadStations(selectedStation)); // 已選取的車站(多選)
