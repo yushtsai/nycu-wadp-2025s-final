@@ -3,11 +3,14 @@ import './App.css';
 import React, { useState, useEffect, useRef } from 'react';
 
 import { Card, Text, Button, Grid, Flex, Box, IconButton } from '@radix-ui/themes';
-import { Cross2Icon, ChevronUpIcon, ChevronDownIcon } from '@radix-ui/react-icons';
+import { Cross2Icon, ChevronUpIcon, ChevronDownIcon, Crosshair2Icon } from '@radix-ui/react-icons';
 import { Star } from 'lucide-react';
 import { fetchRealtimeData, fetchAirportSchedule, isAirportOnly } from './utils.js';
 import MrtMap from './MrtMap.js';
-import { LINES, LINE_BY_KEY, linesOfStation } from './mrtRouting.js';
+import { useMetroFavorites } from './metroFavorites.js';
+import { LINES, LINE_BY_KEY, linesOfStation, haversine, fmtDistance } from './mrtRouting.js';
+import STATION_POS from './mrtStationPos.json';
+import { findStationRoute, isSlashStation } from './utils.js';
 
 const metroLines = [
   { name: 'Red', label: 'R', color: 'red' },
@@ -26,7 +29,7 @@ const formatCountdown = (timeStr) => {
   return minutes === 0 ? `${paddedSeconds}秒` : `${minutes}分 ${paddedSeconds}秒`;
 };
 
-const LineChip = ({ code, size = 'sm' }) => (
+export const LineChip = ({ code, size = 'sm' }) => (
   <span
     style={{
       background: LINES[code]?.hex || '#888',
@@ -133,60 +136,9 @@ function LineDiagram({ lineKey, selectedStations, onSelect }) {
   );
 }
 
-const API_BASE_URL = process.env.REACT_APP_USER_API_URL;
-
-// 捷運收藏:沿用 Favorite 頁的後端(需登入),站名 -> 站牌 id 由 /routes 對照
-function useMetroFavorites() {
-  const [favs, setFavs] = useState([]); // [{ id, name }]
-  const userId = localStorage.getItem('userId');
-  const stationIds = useRef(null);
-
-  useEffect(() => {
-    if (!userId || !API_BASE_URL) return;
-    fetch(`${API_BASE_URL}/users/${userId}/favorites`)
-      .then((r) => r.json())
-      .then((d) => setFavs(Array.isArray(d) ? d : []))
-      .catch(() => {});
-  }, [userId]);
-
-  const findId = async (name) => {
-    if (!stationIds.current) {
-      const routes = await fetch(`${API_BASE_URL}/routes`).then((r) => r.json());
-      const map = {};
-      (Array.isArray(routes) ? routes : []).forEach((rt) => (rt.stations || []).forEach((s) => { if (!(s.name in map)) map[s.name] = s.id; }));
-      stationIds.current = map;
-    }
-    return stationIds.current[name];
-  };
-
-  const isFav = (name) => favs.some((f) => f.name === name);
-
-  const toggle = async (name) => {
-    if (!userId) return alert('請先登入才能收藏');
-    try {
-      const existing = favs.find((f) => f.name === name);
-      if (existing) {
-        const res = await fetch(`${API_BASE_URL}/users/${userId}/favorites/${existing.id}`, { method: 'DELETE' });
-        if (!res.ok) throw new Error('delete failed');
-        setFavs(favs.filter((f) => f.id !== existing.id));
-      } else {
-        const id = await findId(name);
-        if (id === undefined) return alert(`「${name}」目前不支援收藏`);
-        const res = await fetch(`${API_BASE_URL}/users/${userId}/favorites/${id}`, { method: 'POST' });
-        if (!res.ok) throw new Error('add failed');
-        setFavs([...favs, { id, name }]);
-      }
-    } catch (e) {
-      alert('操作失敗,請稍後再試');
-    }
-  };
-
-  return { isFav, toggle };
-}
-
 // ---------- 車站卡片(可移除,各自更新) ----------
 // 一班列車的小方框:北捷顯示倒數,機場線顯示時刻表時間
-function TrainChip({ item }) {
+export function TrainChip({ item }) {
   const arriving = item.CountDown === '列車進站';
   return (
     <div
@@ -220,7 +172,7 @@ function TrainChip({ item }) {
 }
 
 // 小方框橫向排列,放不下自動換行
-const ChipGrid = ({ children }) => (
+export const ChipGrid = ({ children }) => (
   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 8 }}>{children}</div>
 );
 
@@ -259,6 +211,7 @@ function StationCard({ name, onRemove, isFav, onFav }) {
       </Flex>
 
       {isAirportOnly(name) && <Text size="1" color="gray" as="div" mb="1">機場線採固定時刻表(顯示接下來的班次)</Text>}
+      {isSlashStation(name) && data && data.length > 0 && data[0].Scheduled && <Text size="1" color="gray" as="div" mb="1">此站暫無即時資料,顯示時刻表(接下來的班次)</Text>}
       {data === null && <Text color="gray">載入中…</Text>}
       {data && data.length === 0 && (
         <Text color="gray">{isAirportOnly(name) ? '今日已無班次' : '目前無列車資料'}</Text>
@@ -291,6 +244,7 @@ const loadStations = (fallback) => {
 };
 
 export function MRT({
+  user,
   selectedRoute,
   selectedStation,
   handleStationChange,
@@ -298,8 +252,34 @@ export function MRT({
 }) {
   const [view, setView] = useState('line'); // 'line' | 'map'
   const [showLine, setShowLine] = useState(() => localStorage.getItem('mrtShowLine') !== '0'); // 路線圖可收合
-  const { isFav, toggle: toggleFav } = useMetroFavorites();
+  const { isFav, toggle: toggleFav } = useMetroFavorites(user);
   const [picked, setPicked] = useState(() => loadStations(selectedStation)); // 已選取的車站(多選)
+
+  // 定位:找最近的捷運站,加入卡片並切到該線
+  const [locMsg, setLocMsg] = useState('');
+  const locate = () => {
+    if (!('geolocation' in navigator)) return setLocMsg('此瀏覽器不支援定位');
+    setLocMsg('定位中…');
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const here = [p.coords.latitude, p.coords.longitude];
+        localStorage.setItem('location', here.join(','));
+        let best = null;
+        Object.entries(STATION_POS).forEach(([n, pos]) => {
+          const d = haversine(here, pos);
+          if (!best || d < best.d) best = { n, d };
+        });
+        if (!best) return setLocMsg('找不到車站資料');
+        const route = findStationRoute(best.n);
+        if (route) handleRouteChange(route);
+        handleStationChange(best.n);
+        if (!picked.includes(best.n)) savePicked([...picked, best.n]);
+        setLocMsg(`最近的車站:${best.n}(${fmtDistance(best.d)})`);
+      },
+      () => setLocMsg('無法取得定位,請確認瀏覽器已允許定位權限'),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const toggleLine = () => {
     localStorage.setItem('mrtShowLine', showLine ? '0' : '1');
@@ -364,6 +344,10 @@ export function MRT({
 
           {view === 'line' && (
             <>
+              <Flex justify="between" align="center" className="grid-80-center" gap="2">
+                <Text size="1" color="gray" align="left">{locMsg || '定位後會自動加入最近的車站'}</Text>
+                <Button size="1" variant="soft" color="gray" onClick={locate}><Crosshair2Icon /> 定位最近車站</Button>
+              </Flex>
               {lineButtons}
               <Grid columns="1" gap="2" className="grid-80-center">
                 <Button size="1" variant="ghost" color="gray" onClick={toggleLine} style={{ alignSelf: 'flex-end' }}>

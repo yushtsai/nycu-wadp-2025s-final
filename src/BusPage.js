@@ -269,10 +269,10 @@ export function BusPage() {
             <select
               value={city}
               onChange={(e) => runSearch(busNumber, e.target.value)}
-              style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--gray-7)', background: 'var(--color-background)' }}
+              style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--gray-7)', background: 'var(--gray-3)', color: 'var(--gray-12)', fontSize: 14 }}
               aria-label="城市"
             >
-              {CITIES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {CITIES.map(([k, v]) => <option key={k} value={k} style={{ background: 'var(--gray-3)', color: 'var(--gray-12)' }}>{v}</option>)}
             </select>
             <Button variant="soft" color="gray" onClick={() => setShowNearby(!showNearby)} style={{ flexGrow: 1 }}>
               {showNearby ? '收起附近站牌' : '附近站牌'}

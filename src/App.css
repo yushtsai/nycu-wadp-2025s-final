@@ -88,7 +88,7 @@ footer {
 .flex-grow {
   padding-top: 3.5rem;
   /* 預留 header 高度 */
-  padding-bottom: 3rem;
+  padding-bottom: calc(5rem + 6px);
   /* 預留 footer 高度 */
 }
 
@@ -97,7 +97,10 @@ footer {
   display: flex;
   justify-content: space-around;
   align-items: center;
-  height: 4rem;
+  box-sizing: border-box;
+  /* 離底部多留 6px,避免碰到 iOS 的底部手勢列 */
+  height: calc(4rem + 6px);
+  padding-bottom: calc(6px);
   background: rgba(0, 0, 0, 0.9);
   border-top: 1px solid #000000;
   backdrop-filter: blur(10px);
@@ -193,3 +196,56 @@ footer {
   display: flex;
   flex-direction: column;
 } */
+/* ---------- 桌面版:包進手機外框 ---------- */
+.phone-stage { display: contents; }
+@media (min-width: 768px) {
+  body { background: #1b1b1f; }
+  .phone-stage {
+    display: flex; align-items: center; justify-content: center; gap: 40px;
+    min-height: 100vh; padding: 16px; box-sizing: border-box;
+  }
+  .phone-shell {
+    position: relative; width: 390px; height: min(844px, calc(100vh - 32px));
+    border: 10px solid #000; border-radius: 40px; background: var(--color-background, #111);
+    box-shadow: 0 0 0 2px #444, 0 20px 60px rgba(0,0,0,.6);
+    overflow: hidden;
+    transform: translateZ(0); /* 讓 fixed 的標題列/底部選單以外框為準 */
+  }
+  .phone-shell .tab-bar { max-width: none; }
+  .phone-shell .App { max-width: none; }
+}
+@media (max-width: 767px) { .phone-side { display: none; } }
+@media (max-width: 1000px) { .phone-side { display: none; } }
+.phone-side { width: 280px; color: #ddd; text-align: left; }
+.phone-side h3 { margin: 0 0 8px; }
+
+.install-steps { font-size: 13px; text-align: left; }
+.install-steps ol { padding-left: 20px; margin: 8px 0; line-height: 1.7; }
+.install-tabs { display: flex; gap: 6px; }
+.install-tabs button, .install-now, .install-banner button {
+  border: 1px solid #555; background: #222; color: #eee; border-radius: 8px; padding: 2px 10px; font-size: 12px; cursor: pointer;
+}
+.install-tabs button.active { background: #ff5722; border-color: #ff5722; color: #fff; }
+.install-banner { position: relative; z-index: 5; margin: 3.2rem 8px -2.6rem; padding: 8px 10px; border-radius: 10px; background: #2a2a2e; color: #eee; font-size: 13px; }
+.install-banner-row { display: flex; justify-content: space-between; align-items: center; }
+.install-banner-row button { margin-left: 6px; }
+
+/* 桌面版:外框本身不可拖曳/捲動,只有框內內容可捲 */
+@media (min-width: 768px) {
+  html, body { overflow: hidden; height: 100%; overscroll-behavior: none; }
+  .phone-shell { overscroll-behavior: contain; -webkit-user-drag: none; }
+  .phone-stage, .phone-side { user-select: none; -webkit-user-select: none; }
+  .phone-stage img, .phone-stage svg { -webkit-user-drag: none; user-drag: none; }
+}
+
+/* 桌面版:標題列/底部選單固定,只有中間內容捲動 */
+@media (min-width: 768px) {
+  .phone-shell .App, .phone-shell .AppWrapper { height: 100%; }
+  .phone-shell header { position: absolute; top: 0; left: 0; right: 0; width: auto; }
+  .phone-shell .tab-bar { position: absolute; bottom: 0; left: 0; right: 0; width: auto; margin: 0; }
+  .phone-shell main {
+    height: 100%; margin: 0 !important; box-sizing: border-box;
+    padding: 3.5rem 0 6rem; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .phone-shell .install-banner { display: none; }
+}

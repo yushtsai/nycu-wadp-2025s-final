@@ -15,7 +15,8 @@ import LoginPage from './LoginPage';
 import RegisterPage from './RegisterPage';
 import FavoritePage from './FavoritePage';
 
-import { requestLocationPermission, findStationRoute } from './utils';
+import { InstallBanner, DesktopSide } from './InstallGuide';
+import { findStationRoute } from './utils';
 
 // 分頁:Home(收藏 + 附近) / MRT / Bus / Favorite
 const MODES = ['Home', 'MRT', 'Bus', 'Favorite'];
@@ -32,7 +33,6 @@ function App() {
   // Lifted state
   const [selectedRoute, setSelectedRoute] = useState(localStorage.getItem('selectedRoute') || 'Blue');
   const [selectedStation, setSelectedStation] = useState(localStorage.getItem('selectedStation') || '忠孝新生');
-  const [location, setLocation] = useState(localStorage.getItem('location') || '');
 
   const handleStationChange = (newValue) => {
     localStorage.setItem('selectedStation', newValue);
@@ -42,10 +42,6 @@ function App() {
   const handleRouteChange = (newValue) => {
     localStorage.setItem('selectedRoute', newValue);
     setSelectedRoute(newValue);
-  };
-
-  const refreshLocation = () => {
-    requestLocationPermission(handleStationChange, handleRouteChange, setLocation, location);
   };
 
   useEffect(() => {
@@ -83,13 +79,17 @@ function App() {
 
   const handleLogout = () => {
     localStorage.removeItem('user');
+    localStorage.removeItem('userId');
     setUser(null);
     setPage('main');
   };
   
 
   return (
+    <div className="phone-stage">
+    <div className="phone-shell">
     <div className="App">
+      <InstallBanner />
       <div className="AppWrapper h-screen flex flex-col">
 
         {/* 頁首 */}
@@ -99,7 +99,6 @@ function App() {
               user={user} 
               onLoginClick={() => setPage('login')} 
               onLogout={handleLogout} 
-              refreshLocation={refreshLocation}
             />
           </div>
         </header>
@@ -126,6 +125,7 @@ function App() {
                 )}
                 {mode === 'MRT' && (
                   <MRT
+                    user={user}
                     selectedRoute={selectedRoute}
                     selectedStation={selectedStation}
                     handleStationChange={handleStationChange}
@@ -172,6 +172,9 @@ function App() {
         </footer>
 
       </div>
+    </div>
+    </div>
+    <DesktopSide />
     </div>
   );
 }

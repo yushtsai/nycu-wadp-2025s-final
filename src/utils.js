@@ -1,4 +1,5 @@
 import axios from 'axios';
+import STATION_POS from './mrtStationPos.json';
 import * as stationConfigs from "./stationsConfig.js"
 
 const api_url = process.env.REACT_APP_API_URL;
@@ -17,17 +18,19 @@ const minutesOf = (hhmm) => {
     return v < 240 ? v + 1440 : v; // 凌晨 4 點前算作前一個營運日的延續
 };
 
-const loadAirportTimetable = async (name) => {
-    if (airportTimetableCache[name]) return airportTimetableCache[name];
+const loadAirportTimetable = async (name, op = 'TYMC') => {
+    const key = op + name;
+    if (airportTimetableCache[key]) return airportTimetableCache[key];
     const filter = encodeURIComponent(`StationName/Zh_tw eq '${name}'`);
-    const list = await tdxGet(`https://tdx.transportdata.tw/api/basic/v2/Rail/Metro/StationTimeTable/TYMC?%24filter=${filter}&%24format=JSON`);
-    airportTimetableCache[name] = Array.isArray(list) ? list : [];
-    return airportTimetableCache[name];
+    const list = await tdxGet(`https://tdx.transportdata.tw/api/basic/v2/Rail/Metro/StationTimeTable/${op}?%24filter=${filter}&%24format=JSON`, 600000);
+    if (!Array.isArray(list)) throw new Error('timetable unavailable');
+    airportTimetableCache[key] = list;
+    return list;
 };
 
 // 回傳接下來的班次:[{ DestinationName, ClockTime, Minutes, Scheduled: true }],每個方向最多 perDest 班
-export const fetchAirportSchedule = async (name, perDest = 2) => {
-    const tables = await loadAirportTimetable(name);
+export const fetchAirportSchedule = async (name, perDest = 2, op = 'TYMC') => {
+    const tables = await loadAirportTimetable(name, op);
     const today = dayKeys[new Date().getDay()];
     const now = new Date();
     const nowMin = minutesOf(`${now.getHours()}:${now.getMinutes()}`);
@@ -37,7 +40,7 @@ export const fetchAirportSchedule = async (name, perDest = 2) => {
         .forEach((t) => (t.Timetables || []).forEach((tt) => {
             const time = (tt.DepartureTime || tt.ArrivalTime || '').slice(0, 5);
             if (!time) return;
-            const dest = tt.DestinationStationName?.Zh_tw || tt.DestinationStaionName?.Zh_tw || '';
+            const dest = tt.DestinationStationName?.Zh_tw || tt.DestinationStaionName?.Zh_tw || t.DestinationStationName?.Zh_tw || '';
             const diff = minutesOf(time) - nowMin;
             if (diff < 0) return;
             (byDest[dest] = byDest[dest] || []).push({ DestinationName: dest, ClockTime: time, Minutes: diff, Scheduled: true });
@@ -56,17 +59,40 @@ const fetchAirportRealtime = async (name, setRealTimeData) => {
     }
 };
 
-export const fetchRealtimeData = (value, setRealTimeData) => {
+// 後端查不到的站(站名含「/」):改用 TDX 北捷時刻表,顯示接下來的班次
+const BACKEND_ALIAS = { '台北101/世貿': '101' };
+export const isSlashStation = (name) => String(name || '').includes('/');
+const fetchTrtcTimetable = async (name, setRealTimeData) => {
+    try {
+        setRealTimeData(await fetchAirportSchedule(normName(name), 2, 'TRTC'));
+    } catch (e) {
+        console.log('Error fetching timetable:', e);
+        setRealTimeData([]);
+    }
+};
+
+export const fetchRealtimeData = async (value, setRealTimeData) => {
     if (!value) return;
     if (isAirportOnly(value)) { fetchAirportRealtime(value, setRealTimeData); return; }
-    axios.get(`${api_url}/api/metro/${encodeURIComponent(value)}`)
-        .then(response => {
-            setRealTimeData(Array.isArray(response.data) ? response.data : []);
-        })
-        .catch(error => {
-            console.log('Error fetching data:', error);
-        });
+    const get = async (name) => {
+        const r = await axios.get(`${api_url}/api/metro/${encodeURIComponent(name)}`);
+        return Array.isArray(r.data) ? r.data : [];
+    };
+    try {
+        let data = [];
+        try { data = await get(value); } catch (e) { /* 舊後端:站名含「/」會 404 */ }
+        // 舊後端只認別名 101
+        if (data.length === 0 && BACKEND_ALIAS[value]) {
+            try { data = await get(BACKEND_ALIAS[value]); } catch (e) { /* ignore */ }
+        }
+        // 還是沒有:含「/」的站改用 TDX 時刻表
+        if (data.length === 0 && isSlashStation(value)) { fetchTrtcTimetable(value, setRealTimeData); return; }
+        setRealTimeData(data);
+    } catch (error) {
+        console.log('Error fetching data:', error);
+    }
 };
+
 
 
 const getToken = async () => {
@@ -193,19 +219,21 @@ const TDX_BUS = 'https://tdx.transportdata.tw/api/basic/v2/Bus';
 let cachedAuth = null;
 let cachedAuthAt = 0;
 
+let authPromise = null;
 const getCachedAuth = async () => {
-    // TDX token 有效期約 1 天,快取 30 分鐘即可
+    // TDX token 有效期約 1 天,快取 30 分鐘即可;同時多個請求共用同一次取得
     if (cachedAuth && Date.now() - cachedAuthAt < 30 * 60 * 1000) return cachedAuth;
-    cachedAuth = await getToken();
-    cachedAuthAt = Date.now();
-    return cachedAuth;
+    if (!authPromise) {
+        authPromise = getToken()
+            .then((a) => { cachedAuth = a; cachedAuthAt = Date.now(); return a; })
+            .finally(() => { authPromise = null; });
+    }
+    return authPromise;
 };
 
 export const fetchBusDetail = async (busNumber, city = 'NewTaipei') => {
-    const auth = await getCachedAuth();
     const name = encodeURIComponent(busNumber);
-    const get = (path) =>
-        axios.get(`${TDX_BUS}/${path}/City/${city}/${name}?%24format=JSON`, auth).then((r) => r.data);
+    const get = (path) => tdxGet(`${TDX_BUS}/${path}/City/${city}/${name}?%24format=JSON`);
 
     const [route, stopOfRoute, eta, near, live] = await Promise.allSettled([
         get('Route'),
@@ -225,10 +253,37 @@ export const fetchBusDetail = async (busNumber, city = 'NewTaipei') => {
 };
 
 // ---- Bus extras: schedule / news / vehicle / nearby / favorites ETA ----
-const tdxGet = async (url) => {
-    const auth = await getCachedAuth();
-    const r = await axios.get(url, auth);
-    return r.data;
+// TDX 有呼叫頻率限制:請求排隊、間隔 250ms,被限流(429)時退避重試,並短暫快取相同網址
+let tdxChain = Promise.resolve();
+let tdxLast = 0;
+const tdxCache = new Map();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tdxGet = (url, ttl = 8000) => {
+    const hit = tdxCache.get(url);
+    if (hit && Date.now() - hit.t < ttl) return hit.p;
+    const p = new Promise((resolve, reject) => {
+        tdxChain = tdxChain.then(async () => {
+            for (let i = 0; i < 4; i++) {
+                const wait = tdxLast + 250 - Date.now();
+                if (wait > 0) await sleep(wait);
+                tdxLast = Date.now();
+                try {
+                    const auth = await getCachedAuth();
+                    const r = await axios.get(url, auth);
+                    if (r.data && !Array.isArray(r.data) && /rate limit/i.test(String(r.data.message))) {
+                        throw Object.assign(new Error("rate limit"), { response: { status: 429 } });
+                    }
+                    return resolve(r.data);
+                } catch (e) {
+                    if (e?.response?.status === 429 && i < 3) { await sleep(1500 * (i + 1)); continue; }
+                    return reject(e);
+                }
+            }
+        });
+    });
+    tdxCache.set(url, { t: Date.now(), p });
+    p.catch(() => tdxCache.delete(url));
+    return p;
 };
 const safeArr = (p) => p.then((d) => (Array.isArray(d) ? d : [])).catch(() => []);
 
@@ -263,6 +318,10 @@ export const fetchRouteETA = async (busNumber, city = 'NewTaipei') => {
     return list.filter((r) => r.RouteName?.Zh_tw === busNumber);
 };
 
+// 某站牌(StationID)上所有路線的預估到站
+export const fetchStationETA = async (stationId, city = 'Taipei') =>
+    safeArr(tdxGet(`https://tdx.transportdata.tw/api/advanced/v2/Bus/EstimatedTimeOfArrival/City/${city}/PassThrough/Station/${stationId}?%24format=JSON`));
+
 export const fetchNearbyStations = async (lat, lon, radius = 500) => {
     const url = `https://tdx.transportdata.tw/api/advanced/v2/Bus/Station/NearBy?%24spatialFilter=nearby(${lat},${lon},${radius})&%24format=JSON`;
     return safeArr(tdxGet(url));
@@ -277,18 +336,6 @@ export const fetchMetroTravelTimes = async () => {
 };
 
 // 站名 -> [lat, lon];站點位置固定,快取在 localStorage
-export const fetchMetroStationPositions = async () => {
-    try {
-        const cached = JSON.parse(localStorage.getItem('mrtStationPos'));
-        if (cached && Object.keys(cached).length > 50) return cached;
-    } catch (e) { /* ignore */ }
-    const list = await safeArr(tdxGet('https://tdx.transportdata.tw/api/basic/v2/Rail/Metro/Station/TRTC?%24format=JSON'));
-    const map = {};
-    list.forEach((s) => {
-        const n = normName(s.StationName?.Zh_tw);
-        const p = s.StationPosition;
-        if (n && p && !map[n]) map[n] = [p.PositionLat, p.PositionLon];
-    });
-    if (Object.keys(map).length > 50) localStorage.setItem('mrtStationPos', JSON.stringify(map));
-    return map;
-};
+// 站點位置固定不變,直接使用內建資料(避免首頁每次都呼叫 TDX 而被限流)
+export const fetchMetroStationPositions = async () => STATION_POS;
+

@@ -5,6 +5,7 @@ import { LINES, linesOfStation, loadGraphs, graphHasStation, timesFrom } from '.
 import { MAP_XY, MAP_PATHS, pathPoints } from './mrtMapData';
 
 const PAD = 70;
+const MAX_ZOOM = 6;
 
 // 版面範圍(靜態資料,算一次)
 const BOUNDS = (() => {
@@ -61,18 +62,90 @@ export default function MrtMap() {
     return { min: out, estimated: !useTdx };
   }, [origin, graphs]);
 
-  // 縮放時盡量維持目前視野中心
+  // 縮放時維持錨點(雙指中心 / 滑鼠位置 / 預設視野中心)不動
   const prevZoom = useRef(zoom);
+  const zoomRef = useRef(zoom);
+  const anchor = useRef(null); // {x, y}: 相對於容器左上角的 px
   useEffect(() => {
+    zoomRef.current = zoom;
     const el = box.current;
     if (!el) return;
     const ratio = zoom / prevZoom.current;
-    const cx = el.scrollLeft + el.clientWidth / 2;
-    const cy = el.scrollTop + el.clientHeight / 2;
-    el.scrollLeft = cx * ratio - el.clientWidth / 2;
-    el.scrollTop = cy * ratio - el.clientHeight / 2;
+    const ax = anchor.current ? anchor.current.x : el.clientWidth / 2;
+    const ay = anchor.current ? anchor.current.y : el.clientHeight / 2;
+    el.scrollLeft = (el.scrollLeft + ax) * ratio - ax;
+    el.scrollTop = (el.scrollTop + ay) * ratio - ay;
     prevZoom.current = zoom;
+    anchor.current = null;
   }, [zoom]);
+
+  // 手勢:雙指縮放、Ctrl+滾輪縮放、滑鼠拖曳平移
+  const dragged = useRef(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const clamp = (z) => Math.min(MAX_ZOOM, Math.max(1, +z.toFixed(2)));
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    let pinch = null;
+
+    const onTouchStart = (e) => {
+      if (e.touches.length === 2) pinch = { d: dist(e.touches), z: zoomRef.current };
+    };
+    const onTouchMove = (e) => {
+      if (e.touches.length !== 2 || !pinch) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      anchor.current = {
+        x: (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left,
+        y: (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top,
+      };
+      setZoom(clamp(pinch.z * (dist(e.touches) / pinch.d)));
+    };
+    const onTouchEnd = (e) => { if (e.touches.length < 2) pinch = null; };
+    const onWheel = (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      anchor.current = { x: e.clientX - r.left, y: e.clientY - r.top };
+      setZoom(clamp(zoomRef.current * Math.exp(-e.deltaY * 0.01)));
+    };
+
+    let drag = null;
+    const onDown = (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop, moved: false };
+    };
+    const onMove = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; dragged.current = true; el.style.cursor = 'grabbing'; }
+      if (drag.moved) { el.scrollLeft = drag.sl - dx; el.scrollTop = drag.st - dy; }
+    };
+    const onUp = () => {
+      if (drag?.moved) setTimeout(() => { dragged.current = false; }, 0);
+      drag = null;
+      el.style.cursor = '';
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, []);
 
   const stationNames = useMemo(() => Object.keys(MAP_XY).filter((n) => linesOfStation(n).length > 0), []);
 
@@ -101,7 +174,7 @@ export default function MrtMap() {
         ))}
         <Flex gap="1" ml="auto">
           <IconButton size="1" variant="soft" onClick={() => setZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)))} aria-label="縮小"><Minus size={14} /></IconButton>
-          <IconButton size="1" variant="soft" onClick={() => setZoom((z) => Math.min(5, +(z + 0.5).toFixed(1)))} aria-label="放大"><Plus size={14} /></IconButton>
+          <IconButton size="1" variant="soft" onClick={() => setZoom((z) => Math.min(MAX_ZOOM, +(z + 0.5).toFixed(1)))} aria-label="放大"><Plus size={14} /></IconButton>
         </Flex>
       </Flex>
 
@@ -128,7 +201,7 @@ export default function MrtMap() {
         ref={box}
         style={{
           height: '60vh', overflow: 'auto', borderRadius: 8, border: '1px solid var(--gray-a5)',
-          background: 'var(--gray-a2)', touchAction: 'pan-x pan-y',
+          background: 'var(--gray-a2)', touchAction: 'pan-x pan-y', overscrollBehavior: 'contain', userSelect: 'none',
         }}
       >
         <svg
@@ -161,7 +234,7 @@ export default function MrtMap() {
             const left = codes.length === 1 && codes[0] === 'A'; // 機場線獨有站:站名放左側(線在最左邊)
             const right = !left && LABEL_SIDE[name] === 'right';
             return (
-              <g key={name} onClick={() => setOrigin(name)} style={{ cursor: 'pointer' }} opacity={dim(codes) ? 0.25 : 1}>
+              <g key={name} onClick={() => { if (!dragged.current) setOrigin(name); }} style={{ cursor: 'pointer' }} opacity={dim(codes) ? 0.25 : 1}>
                 <circle cx={x} cy={y} r={R + 4 * unit} fill="transparent" />
                 {isOrigin && <circle cx={x} cy={y} r={R + 3 * unit} fill="none" stroke="#111" strokeWidth={2 * unit} />}
                 <circle
@@ -195,7 +268,7 @@ export default function MrtMap() {
         </svg>
       </div>
       <Text size="1" color="gray" align="left">
-        示意圖,非實際比例(環狀線、機場線站位為示意排列)。站名一律顯示;整張縮在一個畫面時中心會較擠,放大即可分開。
+        可雙指縮放、拖曳移動(電腦:Ctrl+滾輪縮放、按住拖曳)。示意圖,非實際比例(環狀線、機場線站位為示意排列)。站名一律顯示;整張縮在一個畫面時中心會較擠,放大即可分開。
       </Text>
     </Flex>
   );

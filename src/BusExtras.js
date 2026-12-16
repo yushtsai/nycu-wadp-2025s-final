@@ -114,7 +114,7 @@ export function FavoritesPanel({ favs, tick, onOpen, onRemove }) {
 // ---------- map (OpenStreetMap embed, no extra dependency) ----------
 export function MapEmbed({ lat, lon, height = 180 }) {
   if (lat === undefined || lon === undefined) return null;
-  const d = 0.004;
+  const d = 0.001;
   const src = `https://www.openstreetmap.org/export/embed.html?bbox=${lon - d},${lat - d},${lon + d},${lat + d}&layer=mapnik&marker=${lat},${lon}`;
   return (
     <iframe
