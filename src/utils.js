@@ -61,7 +61,7 @@ export const fetchRealtimeData = (value, setRealTimeData) => {
     if (isAirportOnly(value)) { fetchAirportRealtime(value, setRealTimeData); return; }
     axios.get(`${api_url}/api/metro/${encodeURIComponent(value)}`)
         .then(response => {
-            setRealTimeData(response.data);
+            setRealTimeData(Array.isArray(response.data) ? response.data : []);
         })
         .catch(error => {
             console.log('Error fetching data:', error);
