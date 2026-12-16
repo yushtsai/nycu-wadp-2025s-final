@@ -7,6 +7,7 @@ import {
 } from './utils';
 import { useBusFavorites, etaInfo, cityName, favId, cityFromStation } from './BusExtras';
 import { useMetroFavorites } from './metroFavorites';
+import usePersistentState from './usePersistentState';
 import { LineChip, TrainChip, ChipGrid } from './MRT';
 import { haversine, fmtDistance, linesOfStation } from './mrtRouting';
 
@@ -62,10 +63,13 @@ function BusFavCard({ fav, dist, eta, onClick }) {
 }
 
 // 放在元件外:若定義在 Home 裡面,每次更新都會被當成新元件,整個區塊會被卸載重建
-function Section({ title, icon, children }) {
+function Section({ title, icon, action, children }) {
   return (
     <Flex direction="column" gap="2">
-      <Flex align="center" gap="1">{icon}<Text size="2" weight="bold" color="gray">{title}</Text></Flex>
+      <Flex align="center" justify="between" gap="1">
+        <Flex align="center" gap="1">{icon}<Text size="2" weight="bold" color="gray">{title}</Text></Flex>
+        {action}
+      </Flex>
       {children}
     </Flex>
   );
@@ -79,6 +83,8 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
   const [busEta, setBusEta] = useState({});
   const [nearbyBus, setNearbyBus] = useState([]);
   const [nearbyEta, setNearbyEta] = useState({});
+  const [showBus, setShowBus] = usePersistentState('homeShowBus', false); // 按「顯示」才去抓附近站牌
+  const [busLoaded, setBusLoaded] = useState(false);
   const [tick, setTick] = useState(0);
   const { favs: busFavs } = useBusFavorites();
   const { names: metroFavs } = useMetroFavorites(user);
@@ -110,7 +116,8 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
   // 附近公車站牌
   const locKey = loc ? loc.map((x) => x.toFixed(3)).join(',') : '';
   useEffect(() => {
-    if (!loc) return;
+    if (!loc || !showBus) return;
+    setBusLoaded(false);
     fetchNearbyStations(loc[0], loc[1], 500).then((l) => {
       const seen = new Set();
       const list = l
@@ -119,8 +126,8 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
         .sort((a, b) => a.dist - b.dist)
         .slice(0, 2);
       setNearbyBus(list);
-    }).catch(() => {});
-  }, [locKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    }).catch(() => {}).finally(() => setBusLoaded(true));
+  }, [locKey, showBus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 即時資料:收藏 + 附近的捷運站
   const mrtNames = useMemo(
@@ -133,13 +140,14 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
 
   // 附近站牌的即時到站(依站牌查詢,每次更新)
   useEffect(() => {
+    if (!showBus) return;
     nearbyBus.forEach((st) => {
       const key = st.StationID;
       fetchStationETA(st.StationID, cityFromStation(st) || 'Taipei')
         .then((l) => setNearbyEta((p) => ({ ...p, [key]: l })))
         .catch(() => {});
     });
-  }, [nearbyBus, tick]);
+  }, [nearbyBus, tick, showBus]);
 
   useEffect(() => {
     [...new Set(busFavs.map((f) => `${f.city}|${f.route}`))].forEach((k) => {
@@ -206,9 +214,15 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
           {otherFavs.map(renderFav)}
         </Section>
 
-        {loc && nearbyBus.length > 0 && (
-          <Section title="附近公車站牌" icon={<MapPin size={14} />}>
-            {nearbyBus.map((s, i) => {
+        {loc && (
+          <Section
+            title="附近公車站牌"
+            icon={<MapPin size={14} />}
+            action={<Button size="1" variant="ghost" color="gray" onClick={() => setShowBus(!showBus)}>{showBus ? '隱藏' : '顯示'}</Button>}
+          >
+            {showBus && !busLoaded && <Text size="1" color="gray" align="left">載入附近站牌…</Text>}
+            {showBus && busLoaded && nearbyBus.length === 0 && <Text size="1" color="gray" align="left">附近 500 公尺內沒有站牌(或暫時查詢失敗)</Text>}
+            {showBus && nearbyBus.map((s, i) => {
               const city = cityFromStation(s) || 'Taipei';
               const eta = nearbyEta[s.StationID];
               // 每條路線只取最早的一班
