@@ -11,7 +11,7 @@ const RegisterPage = ({ onRegister, goToLogin }) => {
     e.preventDefault();
   
     try {
-      const response = await fetch('https://oracle.yushtsai.com/users', {
+      const response = await fetch(`${process.env.REACT_APP_USER_API_URL}/users`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

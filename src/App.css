@@ -136,7 +136,7 @@ footer {
 
 .circle-line-button {
   aspect-ratio: 1 / 1;
-  border-radius: 50% !important;
+  border-radius: 12px !important;
   padding: 0 !important;
   font-size: 3.6vw !important;
   display: flex !important;

@@ -9,7 +9,7 @@ const LoginPage = ({ onLogin, goToRegister }) => {
     e.preventDefault(); // 防止頁面重新載入
   
     try {
-      const response = await fetch('https://oracle.yushtsai.com/users');
+      const response = await fetch(`${process.env.REACT_APP_USER_API_URL}/users`);
       const users = await response.json();
   
       const matchedUser = users.find(user => user.username === username);

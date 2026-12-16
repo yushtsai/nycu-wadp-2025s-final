@@ -4,20 +4,28 @@ import React, { useState, useEffect } from 'react';
 
 // 外部 UI 與 icon 套件
 import { Grid } from '@radix-ui/themes';
-import { Home, MapPin, Star } from 'lucide-react';
+import { Home as HomeIcon, TrainFront, Star, Bus as BusIcon } from 'lucide-react';
 
 // 自訂元件
 import { BrandHeader } from './Header';
-import Metro from './Metro';
-import Bus from './Nearest';
+import HomePage from './Home';
+import MRT from './MRT';
+import BusPage from './BusPage';
 import LoginPage from './LoginPage';
 import RegisterPage from './RegisterPage';
 import FavoritePage from './FavoritePage';
 
 import { requestLocationPermission, findStationRoute } from './utils';
 
+// 分頁:Home(收藏 + 附近) / MRT / Bus / Favorite
+const MODES = ['Home', 'MRT', 'Bus', 'Favorite'];
+const initialMode = () => {
+  const m = localStorage.getItem('mode');
+  return MODES.includes(m) ? m : 'Home';
+};
+
 function App() {
-  const [mode, setMode] = useState(localStorage.getItem('mode') || 'Home');
+  const [mode, setMode] = useState(initialMode);
   const [user, setUser] = useState(null);
   const [page, setPage] = useState('main'); // 'main' | 'login' | 'register'
 
@@ -55,6 +63,22 @@ function App() {
     setUser(userInfo.name);
     setPage('main');
     setMode('Home');
+  };
+
+  // Home 點卡片 -> 跳到 MRT / Bus 頁
+  const openMrt = (station) => {
+    const route = findStationRoute(station);
+    if (route) handleRouteChange(route);
+    handleStationChange(station);
+    setMode('MRT');
+  };
+
+  const openBus = (route, city, open) => {
+    localStorage.setItem('busNumber', route);
+    if (city) localStorage.setItem('busCity', city);
+    if (open) localStorage.setItem('busOpen', JSON.stringify(open));
+    else localStorage.removeItem('busOpen');
+    setMode('Bus');
   };
 
   const handleLogout = () => {
@@ -98,31 +122,17 @@ function App() {
             {page === 'main' && (
               <>
                 {mode === 'Home' && (
-                  <Metro 
+                  <HomePage user={user} onOpenMrt={openMrt} onOpenBus={openBus} />
+                )}
+                {mode === 'MRT' && (
+                  <MRT
                     selectedRoute={selectedRoute}
-                    setSelectedRoute={setSelectedRoute}
                     selectedStation={selectedStation}
-                    setSelectedStation={setSelectedStation}
-                    location={location}
-                    setLocation={setLocation}
                     handleStationChange={handleStationChange}
                     handleRouteChange={handleRouteChange}
-                    refreshLocation={refreshLocation}
                   />
                 )}
-                {mode === 'Bus' && (
-                  <Bus 
-                    selectedRoute={selectedRoute}
-                    setSelectedRoute={setSelectedRoute}
-                    selectedStation={selectedStation}
-                    setSelectedStation={setSelectedStation}
-                    location={location}
-                    setLocation={setLocation}
-                    handleStationChange={handleStationChange}
-                    handleRouteChange={handleRouteChange}
-                    refreshLocation={refreshLocation}
-                  />
-                )}
+                {mode === 'Bus' && <BusPage />}
                 {mode === 'Favorite' && <FavoritePage user={user} />}
               </>
             )}
@@ -135,15 +145,22 @@ function App() {
             className={`tab-button ${mode === 'Home' ? 'active' : ''}`}
             onClick={() => setMode('Home')}
           >
-            <Home size={20} />
+            <HomeIcon size={20} />
             Home
+          </button>
+          <button
+            className={`tab-button ${mode === 'MRT' ? 'active' : ''}`}
+            onClick={() => setMode('MRT')}
+          >
+            <TrainFront size={20} />
+            MRT
           </button>
           <button
             className={`tab-button ${mode === 'Bus' ? 'active' : ''}`}
             onClick={() => setMode('Bus')}
           >
-            <MapPin size={20} />
-            Nearest
+            <BusIcon size={20} />
+            Bus
           </button>
           <button
             className={`tab-button ${mode === 'Favorite' ? 'active' : ''}`}

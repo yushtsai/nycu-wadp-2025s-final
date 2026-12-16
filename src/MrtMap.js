@@ -1,0 +1,202 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Card, Text, Button, Flex, IconButton } from '@radix-ui/themes';
+import { Plus, Minus } from 'lucide-react';
+import { LINES, linesOfStation, loadGraphs, graphHasStation, timesFrom } from './mrtRouting';
+import { MAP_XY, MAP_PATHS, pathPoints } from './mrtMapData';
+
+const PAD = 70;
+
+// 版面範圍(靜態資料,算一次)
+const BOUNDS = (() => {
+  const pts = Object.values(MAP_XY);
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const minX = Math.min(...xs) - PAD, maxX = Math.max(...xs) + PAD;
+  const minY = Math.min(...ys) - PAD, maxY = Math.max(...ys) + PAD;
+  return { minX, minY, vw: maxX - minX, vh: maxY - minY };
+})();
+
+// 站名放哪一側:垂直/斜向的線放右邊,水平的線放上方
+const LABEL_SIDE = (() => {
+  const side = {};
+  Object.values(MAP_PATHS).forEach((paths) => {
+    paths.forEach((entries) => {
+      entries.forEach((e, i) => {
+        if (typeof e !== 'string' || side[e]) return;
+        const prev = pathPoints([entries[i - 1] ?? e])[0] || MAP_XY[e];
+        const next = pathPoints([entries[i + 1] ?? e])[0] || MAP_XY[e];
+        const dx = Math.abs(next[0] - prev[0]);
+        const dy = Math.abs(next[1] - prev[1]);
+        side[e] = dy > dx * 0.6 ? 'right' : 'top';
+      });
+    });
+  });
+  return side;
+})();
+
+export default function MrtMap() {
+  const [graphs, setGraphs] = useState(null);
+  const [origin, setOrigin] = useState(null);
+  const [zoom, setZoom] = useState(1);
+  const [lineFilter, setLineFilter] = useState(null); // 只強調某條線
+  const box = useRef(null);
+  const [cw, setCw] = useState(360); // 容器寬度(px),讓文字與圓點維持固定的螢幕尺寸
+
+  useEffect(() => { loadGraphs().then(setGraphs); }, []);
+
+  useEffect(() => {
+    const upd = () => box.current && setCw(box.current.clientWidth || 360);
+    upd();
+    window.addEventListener('resize', upd);
+    return () => window.removeEventListener('resize', upd);
+  }, []);
+
+  // 從起點到各站的時間(分鐘)
+  const times = useMemo(() => {
+    if (!origin || !graphs) return null;
+    const useTdx = graphs.tdx && graphHasStation(graphs.tdx, origin);
+    const t = timesFrom(useTdx ? graphs.tdx : graphs.fallback, origin);
+    const out = {};
+    t.forEach((sec, name) => { out[name] = Math.round(sec / 60); });
+    return { min: out, estimated: !useTdx };
+  }, [origin, graphs]);
+
+  // 縮放時盡量維持目前視野中心
+  const prevZoom = useRef(zoom);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ratio = zoom / prevZoom.current;
+    const cx = el.scrollLeft + el.clientWidth / 2;
+    const cy = el.scrollTop + el.clientHeight / 2;
+    el.scrollLeft = cx * ratio - el.clientWidth / 2;
+    el.scrollTop = cy * ratio - el.clientHeight / 2;
+    prevZoom.current = zoom;
+  }, [zoom]);
+
+  const stationNames = useMemo(() => Object.keys(MAP_XY).filter((n) => linesOfStation(n).length > 0), []);
+
+  const unit = BOUNDS.vw / (cw * zoom); // 1 個螢幕 px 對應的 viewBox 單位
+  const R = 6 * unit;
+  const nameSize = 9 * unit;
+  const numSize = 8 * unit;
+  const dim = (codes) => lineFilter && !codes.includes(lineFilter);
+  const maxMin = times ? Math.max(...Object.values(times.min)) : 0;
+
+  return (
+    <Flex direction="column" gap="2">
+      {/* 路線篩選 + 縮放 */}
+      <Flex gap="1" wrap="wrap" align="center">
+        {Object.entries(LINES).map(([code, l]) => (
+          <Button
+            key={code}
+            size="1"
+            variant={lineFilter === code ? 'solid' : 'soft'}
+            style={lineFilter === code ? { background: l.hex, color: code === 'Y' ? '#000' : '#fff' } : {}}
+            color="gray"
+            onClick={() => setLineFilter(lineFilter === code ? null : code)}
+          >
+            {code}
+          </Button>
+        ))}
+        <Flex gap="1" ml="auto">
+          <IconButton size="1" variant="soft" onClick={() => setZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)))} aria-label="縮小"><Minus size={14} /></IconButton>
+          <IconButton size="1" variant="soft" onClick={() => setZoom((z) => Math.min(5, +(z + 0.5).toFixed(1)))} aria-label="放大"><Plus size={14} /></IconButton>
+        </Flex>
+      </Flex>
+
+      {/* 狀態列 */}
+      <Card>
+        {origin ? (
+          <Flex justify="between" align="center" gap="2">
+            <Flex direction="column" style={{ textAlign: 'left' }}>
+              <Text size="2" weight="bold">起點:{origin}</Text>
+              <Text size="1" color="gray">
+                點其他站可改變起點;各站數字為預估分鐘{times?.estimated ? '(以每站約 2 分鐘估算)' : ''},含轉乘、不含候車。
+                最遠約 {maxMin} 分。
+              </Text>
+            </Flex>
+            <Button size="1" variant="soft" color="gray" onClick={() => setOrigin(null)}>清除</Button>
+          </Flex>
+        ) : (
+          <Text size="2" color="gray">點選任一車站作為起點,地圖上其他站會顯示預估抵達時間。</Text>
+        )}
+      </Card>
+
+      {/* 路網圖 */}
+      <div
+        ref={box}
+        style={{
+          height: '60vh', overflow: 'auto', borderRadius: 8, border: '1px solid var(--gray-a5)',
+          background: 'var(--gray-a2)', touchAction: 'pan-x pan-y',
+        }}
+      >
+        <svg
+          viewBox={`${BOUNDS.minX} ${BOUNDS.minY} ${BOUNDS.vw} ${BOUNDS.vh}`}
+          style={{ width: `${zoom * 100}%`, display: 'block' }}
+        >
+          {/* 路線 */}
+          {Object.entries(MAP_PATHS).map(([code, paths]) =>
+            paths.map((entries, i) => (
+              <polyline
+                key={`${code}-${i}`}
+                points={pathPoints(entries).map((p) => p.join(',')).join(' ')}
+                fill="none"
+                stroke={LINES[code].hex}
+                strokeWidth={4 * unit}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={lineFilter && lineFilter !== code ? 0.12 : times ? 0.55 : 0.95}
+              />
+            ))
+          )}
+
+          {/* 車站 */}
+          {stationNames.map((name) => {
+            const [x, y] = MAP_XY[name];
+            const codes = linesOfStation(name);
+            const isOrigin = name === origin;
+            const min = times?.min[name];
+            const ring = LINES[codes[0]].hex;
+            const left = codes.length === 1 && codes[0] === 'A'; // 機場線獨有站:站名放左側(線在最左邊)
+            const right = !left && LABEL_SIDE[name] === 'right';
+            return (
+              <g key={name} onClick={() => setOrigin(name)} style={{ cursor: 'pointer' }} opacity={dim(codes) ? 0.25 : 1}>
+                <circle cx={x} cy={y} r={R + 4 * unit} fill="transparent" />
+                {isOrigin && <circle cx={x} cy={y} r={R + 3 * unit} fill="none" stroke="#111" strokeWidth={2 * unit} />}
+                <circle
+                  cx={x} cy={y} r={R}
+                  fill={isOrigin ? '#111' : times || codes.length === 1 ? '#fff' : '#222'}
+                  stroke={codes.length > 1 && !times ? '#fff' : ring}
+                  strokeWidth={(codes.length > 1 ? 1.5 : 2.5) * unit}
+                />
+                {times && min !== undefined && (
+                  <text
+                    x={x} y={y + numSize * 0.35} textAnchor="middle"
+                    fontSize={min >= 100 ? numSize * 0.8 : numSize} fontWeight="700"
+                    fill={isOrigin ? '#fff' : '#111'} style={{ pointerEvents: 'none' }}
+                  >
+                    {isOrigin ? '起' : min}
+                  </text>
+                )}
+                <text
+                  x={right ? x + R + 3 * unit : left ? x - R - 3 * unit : x}
+                  y={right || left ? y + nameSize * 0.35 : y - R - 3 * unit}
+                  textAnchor={right ? 'start' : left ? 'end' : 'middle'}
+                  fontSize={nameSize} fontWeight={isOrigin ? 700 : 500}
+                  fill="currentColor" stroke="var(--color-background)" strokeWidth={2.5 * unit} paintOrder="stroke"
+                  style={{ pointerEvents: 'none' }}
+                >
+                  {name}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <Text size="1" color="gray" align="left">
+        示意圖,非實際比例(環狀線、機場線站位為示意排列)。站名一律顯示;整張縮在一個畫面時中心會較擠,放大即可分開。
+      </Text>
+    </Flex>
+  );
+}
