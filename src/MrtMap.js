@@ -7,6 +7,7 @@ import { MAP_XY, MAP_PATHS, pathPoints } from './mrtMapData';
 
 const PAD = 70;
 const MAX_ZOOM = 6;
+const EDGE = 48; // 地圖四周預留的空白(px),邊緣的車站才拖得到畫面中央
 
 // 版面範圍(靜態資料,算一次)
 const BOUNDS = (() => {
@@ -74,8 +75,8 @@ export default function MrtMap() {
     const ratio = zoom / prevZoom.current;
     const ax = anchor.current ? anchor.current.x : el.clientWidth / 2;
     const ay = anchor.current ? anchor.current.y : el.clientHeight / 2;
-    el.scrollLeft = (el.scrollLeft + ax) * ratio - ax;
-    el.scrollTop = (el.scrollTop + ay) * ratio - ay;
+    el.scrollLeft = (el.scrollLeft + ax - EDGE) * ratio + EDGE - ax;
+    el.scrollTop = (el.scrollTop + ay - EDGE) * ratio + EDGE - ay;
     prevZoom.current = zoom;
     anchor.current = null;
   }, [zoom]);
@@ -150,7 +151,8 @@ export default function MrtMap() {
 
   const stationNames = useMemo(() => Object.keys(MAP_XY).filter((n) => linesOfStation(n).length > 0), []);
 
-  const unit = BOUNDS.vw / (cw * zoom); // 1 個螢幕 px 對應的 viewBox 單位
+  const svgW = zoom * (cw - EDGE); // 地圖實際寬度(px);比容器小一點,加上四周空白後總寬略大於容器,縮放比例 1 也拖得動
+  const unit = BOUNDS.vw / svgW; // 1 個螢幕 px 對應的 viewBox 單位
   const R = 6 * unit;
   const nameSize = 9 * unit;
   const numSize = 8 * unit;
@@ -199,12 +201,12 @@ export default function MrtMap() {
         ref={box}
         style={{
           height: '68vh', overflow: 'auto', borderRadius: 8, border: '1px solid var(--gray-a5)',
-          background: 'var(--gray-a2)', touchAction: 'pan-x pan-y', overscrollBehavior: 'contain', userSelect: 'none',
+          background: 'var(--gray-a2)', touchAction: 'pan-x pan-y', overscrollBehavior: 'contain', userSelect: 'none', padding: EDGE, boxSizing: 'border-box',
         }}
       >
         <svg
           viewBox={`${BOUNDS.minX} ${BOUNDS.minY} ${BOUNDS.vw} ${BOUNDS.vh}`}
-          style={{ width: `${zoom * 100}%`, display: 'block' }}
+          style={{ width: svgW, display: 'block' }}
         >
           {/* 路線 */}
           {Object.entries(MAP_PATHS).map(([code, paths]) =>
