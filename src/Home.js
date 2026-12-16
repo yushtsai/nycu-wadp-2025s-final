@@ -8,7 +8,7 @@ import {
 import { useBusFavorites, etaInfo, cityName, favId, cityFromStation } from './BusExtras';
 import { useMetroFavorites } from './metroFavorites';
 import usePersistentState from './usePersistentState';
-import { LineChip, TrainChip, ChipGrid } from './MRT';
+import { LineChip, TrainChip, ChipGrid, SharedAirportSection, hasSharedAirport } from './MRT';
 import { haversine, fmtDistance, linesOfStation } from './mrtRouting';
 
 const NEAR_METERS = 1000;
@@ -37,6 +37,7 @@ function MrtCard({ name, dist, fav, live, onClick }) {
       {live && live.length > 0 && (
         <ChipGrid>{live.map((item, i) => <TrainChip key={i} item={item} />)}</ChipGrid>
       )}
+      {hasSharedAirport(name) && <SharedAirportSection name={name} />}
     </Card>
   );
 }

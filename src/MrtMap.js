@@ -37,6 +37,9 @@ const LABEL_SIDE = (() => {
   return side;
 })();
 
+// 與其他站太靠近、站名改放左側的車站
+const LABEL_LEFT = new Set(['新北產業園區']);
+
 export default function MrtMap() {
   const [graphs, setGraphs] = useState(null);
   const [origin, setOrigin] = usePersistentState('mrtMapOrigin', null);
@@ -231,7 +234,7 @@ export default function MrtMap() {
             const isOrigin = name === origin;
             const min = times?.min[name];
             const ring = LINES[codes[0]].hex;
-            const left = codes.length === 1 && codes[0] === 'A'; // 機場線獨有站:站名放左側(線在最左邊)
+            const left = (codes.length === 1 && codes[0] === 'A') || LABEL_LEFT.has(name); // 機場線獨有站:站名放左側(線在最左邊)
             const right = !left && LABEL_SIDE[name] === 'right';
             return (
               <g key={name} onClick={() => { if (!dragged.current) setOrigin(name); }} style={{ cursor: 'pointer' }} opacity={dim(codes) ? 0.25 : 1}>

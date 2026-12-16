@@ -144,7 +144,7 @@ function LineDiagram({ lineKey, selectedStations, onSelect }) {
 // 機捷車種顏色:直達車(橘)/ 普通車(藍),以方框左側色條區分
 const EXPRESS_COLOR = 'var(--orange-9)';
 const NORMAL_COLOR = 'var(--blue-9)';
-const TypeLegend = () => (
+export const TypeLegend = () => (
   <Flex align="center" gap="2" wrap="wrap">
     <Flex align="center" gap="1"><span style={{ width: 4, height: 12, borderRadius: 2, background: EXPRESS_COLOR }} /><Text size="1" color="gray">直達</Text></Flex>
     <Flex align="center" gap="1"><span style={{ width: 4, height: 12, borderRadius: 2, background: NORMAL_COLOR }} /><Text size="1" color="gray">普通</Text></Flex>
@@ -256,6 +256,33 @@ function FullDaySchedule({ name }) {
         })}
       </Dialog.Content>
     </Dialog.Root>
+  );
+}
+
+// 與北捷共站的機場線站(台北車站、三重、新北產業園區):在同一張卡片內顯示機場線班次
+export const hasSharedAirport = (name) => linesOfStation(name).includes('A') && !isAirportOnly(name);
+export function SharedAirportSection({ name }) {
+  const [list, setList] = useState(null);
+  useEffect(() => {
+    const load = () => fetchAirportSchedule(name).then(setList).catch(() => setList([]));
+    load();
+    const t = setInterval(load, 30000); // 時刻表有快取,這裡只是本機重算
+    return () => clearInterval(t);
+  }, [name]);
+  if (!list) return null;
+  return (
+    <>
+      <Flex align="center" gap="2" mt="2" mb="1" wrap="wrap">
+        <LineChip code="A" />
+        <Text size="1" color="gray">機場線時刻表</Text>
+        <TypeLegend />
+      </Flex>
+      {list.length > 0 ? (
+        <ChipGrid>{list.map((item, i) => <TrainChip key={`a${i}`} item={item} />)}</ChipGrid>
+      ) : (
+        <Text size="1" color="gray" as="div">{AIRPORT_PREVIEW_MINUTES} 分鐘內沒有機場線班次</Text>
+      )}
+    </>
   );
 }
 

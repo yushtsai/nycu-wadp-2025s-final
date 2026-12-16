@@ -5,7 +5,7 @@ import { Train, Bus as BusIcon } from 'lucide-react';
 import { fetchRealtimeData, fetchRouteETA } from './utils';
 import { useBusFavorites, etaInfo, cityName, favId } from './BusExtras';
 import { useMetroFavorites } from './metroFavorites';
-import { LineChip, TrainChip, ChipGrid } from './MRT';
+import { LineChip, TrainChip, ChipGrid, SharedAirportSection, hasSharedAirport } from './MRT';
 import { linesOfStation } from './mrtRouting';
 import usePersistentState from './usePersistentState';
 
@@ -33,6 +33,7 @@ function MrtFavCard({ name, live, onOpen, onRemove }) {
       {live === undefined && <Text color="gray">載入中…</Text>}
       {live && live.length === 0 && <Text color="gray">目前無列車資料</Text>}
       {live && live.length > 0 && <ChipGrid>{live.map((it, i) => <TrainChip key={i} item={it} />)}</ChipGrid>}
+      {hasSharedAirport(name) && <SharedAirportSection name={name} />}
     </Card>
   );
 }

@@ -51,6 +51,7 @@ export const MAP_XY = {
 // ---- 環狀線 Y:讓固定的轉乘站(大坪林、景安、板橋、頭前庄)落在同一段圓弧上,其餘站沿弧均分 ----
 // 圓心/半徑由四個轉乘站擬合;末端兩站(幸福、新北產業園區)略往外擴,避開中和新蘆線的蘆洲支線。
 const Y_CENTER = [939, 1121];
+const Y_R = 376; // 圓半徑:由四個轉乘站擬合(各站位移 6~37 單位),所有環狀線車站都放在這個圓上,才是正圓
 const toPolar = ([x, y]) => [
   Math.hypot(x - Y_CENTER[0], y - Y_CENTER[1]),
   (Math.atan2(y - Y_CENTER[1], x - Y_CENTER[0]) * 180) / Math.PI,
@@ -62,16 +63,16 @@ const fromPolar = (r, deg) => [
 // [站名, 是否固定];固定站的角度/半徑由既有座標換算,角度用「連續」的角度(不跨 ±180)
 const Y_ORDER = [
   ['大坪林', 1], '十四張', '秀朗橋', '景平', ['景安', 1], '中和', '橋和', '中原', '板新', ['板橋', 1],
-  '新埔民生', ['頭前庄', 1], ['幸福', 0, 212, 420], ['新北產業園區', 0, 222, 470],
+  '新埔民生', ['頭前庄', 1], ['幸福', 0, 212, Y_R], ['新北產業園區', 0, 222, Y_R],
 ];
 const Y_ANCHORS = Y_ORDER.map((e, i) => {
-  const [name, fixed, deg, r] = Array.isArray(e) ? e : [e];
+  const [name, fixed, deg] = Array.isArray(e) ? e : [e];
   if (fixed) {
-    let [rr, dd] = toPolar(MAP_XY[name]);
+    let [, dd] = toPolar(MAP_XY[name]);
     if (dd < 0) dd += 360;
-    return { i, name, r: rr, deg: dd };
+    return { i, name, r: Y_R, deg: dd }; // 半徑統一為 Y_R:轉乘站略微移到圓上
   }
-  return Array.isArray(e) ? { i, name, r, deg } : { i, name, free: true };
+  return Array.isArray(e) ? { i, name, r: Y_R, deg } : { i, name, free: true };
 });
 // 沒有給定角度的站:依前後錨點線性內插(索引均分)
 const Y_POLAR = Y_ANCHORS.map((a, idx, arr) => {
@@ -81,7 +82,7 @@ const Y_POLAR = Y_ANCHORS.map((a, idx, arr) => {
   const t = (a.i - prev.i) / (next.i - prev.i);
   return { ...a, r: prev.r + (next.r - prev.r) * t, deg: prev.deg + (next.deg - prev.deg) * t };
 });
-Y_POLAR.forEach((p) => { if (!MAP_XY[p.name]) MAP_XY[p.name] = fromPolar(p.r, p.deg); });
+Y_POLAR.forEach((p) => { MAP_XY[p.name] = fromPolar(p.r, p.deg); });
 const YELLOW_PATH = [];
 Y_POLAR.forEach((p, idx) => {
   YELLOW_PATH.push(p.name);
