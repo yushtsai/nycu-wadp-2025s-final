@@ -5,7 +5,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Card, Text, Button, Grid, Flex, Box, IconButton, Dialog } from '@radix-ui/themes';
 import { Cross2Icon, ChevronUpIcon, ChevronDownIcon, Crosshair2Icon } from '@radix-ui/react-icons';
 import { Star } from 'lucide-react';
-import { fetchRealtimeData, fetchAirportSchedule, fetchFullDaySchedule, isAirportOnly } from './utils.js';
+import { fetchRealtimeData, fetchAirportSchedule, fetchFullDaySchedule, isAirportOnly, AIRPORT_PREVIEW_MINUTES } from './utils.js';
 import MrtMap from './MrtMap.js';
 import usePersistentState from './usePersistentState.js';
 import { useMetroFavorites } from './metroFavorites.js';
@@ -309,7 +309,7 @@ function StationCard({ name, onRemove, isFav, onFav }) {
       {isSlashStation(name) && data && data.length > 0 && data[0].Scheduled && <Text size="1" color="gray" as="div" mb="1">此站暫無即時資料,顯示時刻表(接下來的班次)</Text>}
       {data === null && <Text color="gray">載入中…</Text>}
       {data && data.length === 0 && (
-        <Text color="gray">{isAirportOnly(name) ? '今日已無班次' : '目前無列車資料'}</Text>
+        <Text color="gray">{isAirportOnly(name) ? `${AIRPORT_PREVIEW_MINUTES} 分鐘內沒有班次(可查看整天時刻表)` : '目前無列車資料'}</Text>
       )}
       {data && data.length > 0 && (
         <ChipGrid>{data.map((item, index) => <TrainChip key={index} item={item} />)}</ChipGrid>

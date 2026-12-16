@@ -30,6 +30,7 @@ const loadAirportTimetable = async (name, op = 'TYMC') => {
 };
 
 // 回傳接下來的班次:[{ DestinationName, ClockTime, Minutes, Scheduled: true }],每個方向最多 perDest 班
+export const AIRPORT_PREVIEW_MINUTES = 30; // 機捷卡片預覽只顯示 30 分鐘內的班次
 export const fetchAirportSchedule = async (name, perDest = 2, op = 'TYMC') => {
     const tables = await loadAirportTimetable(name, op);
     const today = dayKeys[new Date().getDay()];
@@ -44,6 +45,7 @@ export const fetchAirportSchedule = async (name, perDest = 2, op = 'TYMC') => {
             const dest = tt.DestinationStationName?.Zh_tw || tt.DestinationStaionName?.Zh_tw || t.DestinationStationName?.Zh_tw || '';
             const diff = minutesOf(time) - nowMin;
             if (diff < 0) return;
+            if (op === 'TYMC' && diff > AIRPORT_PREVIEW_MINUTES) return;
             const express = tt.TrainType === 2; // TDX:1 普通車 / 2 直達車
             const k = dest + (express ? '|E' : '|N');
             (byDest[k] = byDest[k] || []).push({ DestinationName: dest, ClockTime: time, Minutes: diff, Scheduled: true, Express: op === 'TYMC' ? express : undefined });
