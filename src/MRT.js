@@ -6,7 +6,6 @@ import { Card, Text, Button, Grid, Flex, Box, IconButton, Dialog } from '@radix-
 import { Cross2Icon, ChevronUpIcon, ChevronDownIcon, Crosshair2Icon } from '@radix-ui/react-icons';
 import { Star } from 'lucide-react';
 import { fetchRealtimeData, fetchAirportSchedule, fetchFullDaySchedule, isAirportOnly, AIRPORT_PREVIEW_MINUTES } from './utils.js';
-import MrtMap from './MrtMap.js';
 import usePersistentState from './usePersistentState.js';
 import { useMetroFavorites } from './metroFavorites.js';
 import { LINES, LINE_BY_KEY, linesOfStation, haversine, fmtDistance } from './mrtRouting.js';
@@ -353,7 +352,6 @@ export function MRT({
   handleStationChange,
   handleRouteChange,
 }) {
-  const [view, setView] = usePersistentState('mrtView', 'line'); // 'line' | 'map'
   const [showLine, setShowLine] = useState(() => localStorage.getItem('mrtShowLine') !== '0'); // 路線圖可收合
   const { isFav, toggle: toggleFav } = useMetroFavorites(user);
   const [picked, setPicked] = useState(() => loadStations(selectedStation)); // 已選取的車站(多選)
@@ -436,16 +434,7 @@ export function MRT({
     <div className="App">
       <div className="New">
         <Grid gap="2" className="grid-full">
-          {/* 分頁:路線(含即時到站卡片) / 路網圖 */}
-          <Grid columns="2" gap="2" className="grid-80-center">
-            {[['line', '路線'], ['map', '路網圖']].map(([k, label]) => (
-              <Button key={k} size="2" variant={view === k ? 'solid' : 'soft'} color={view === k ? 'indigo' : 'gray'} onClick={() => setView(k)}>
-                {label}
-              </Button>
-            ))}
-          </Grid>
-
-          {view === 'line' && (
+          {(
             <>
               <Flex justify="between" align="center" className="grid-80-center" gap="2">
                 <Text size="1" color="gray" align="left">{locMsg || '定位後會自動加入最近的車站'}</Text>
@@ -467,12 +456,6 @@ export function MRT({
               </Grid>
               {liveCard}
             </>
-          )}
-
-          {view === 'map' && (
-            <Grid columns="1" className="grid-80-center">
-              <MrtMap />
-            </Grid>
           )}
 
         </Grid>

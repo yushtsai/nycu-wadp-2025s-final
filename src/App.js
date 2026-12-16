@@ -4,7 +4,7 @@ import React, { useState, useEffect, startTransition } from 'react';
 
 // 外部 UI 與 icon 套件
 import { Grid } from '@radix-ui/themes';
-import { Home as HomeIcon, TrainFront, Star, Bus as BusIcon, Activity } from 'lucide-react';
+import { Home as HomeIcon, TrainFront, Star, Bus as BusIcon, Activity, Map as MapIcon } from 'lucide-react';
 
 // 自訂元件
 import { BrandHeader } from './Header';
@@ -15,12 +15,13 @@ import LoginPage from './LoginPage';
 import RegisterPage from './RegisterPage';
 import FavoritePage from './FavoritePage';
 import Status from './Status';
+import MrtMap from './MrtMap';
 
 import { InstallBanner, DesktopSide } from './InstallGuide';
 import { findStationRoute } from './utils';
 
 // 分頁:Home(收藏 + 附近) / MRT / Bus / Favorite
-const MODES = ['Home', 'MRT', 'Bus', 'Favorite', 'Status'];
+const MODES = ['Home', 'MRT', 'Map', 'Bus', 'Favorite', 'Status'];
 const initialMode = () => {
   const m = localStorage.getItem('mode');
   return MODES.includes(m) ? m : 'Home';
@@ -36,7 +37,10 @@ function App() {
   const [selectedStation, setSelectedStation] = useState(localStorage.getItem('selectedStation') || '忠孝新生');
 
   // 切換頁面用 transition:較重的頁面在背景渲染時,點擊仍能立即回應
-  const goMode = (m) => startTransition(() => setMode(m));
+  const goMode = (m) => {
+    setPage('main'); // 在登入/註冊頁時,點導覽列也能離開
+    startTransition(() => setMode(m));
+  };
 
   const handleStationChange = (newValue) => {
     localStorage.setItem('selectedStation', newValue);
@@ -114,12 +118,14 @@ function App() {
               <LoginPage
                 onLogin={handleLoginSuccess}
                 goToRegister={() => setPage('register')}
+                onCancel={() => setPage('main')}
               />
             )}
             {page === 'register' && (
               <RegisterPage
                 onRegister={handleRegisterSuccess}
                 goToLogin={() => setPage('login')}
+                onCancel={() => setPage('main')}
               />
             )}
             {page === 'main' && (
@@ -135,6 +141,11 @@ function App() {
                     handleStationChange={handleStationChange}
                     handleRouteChange={handleRouteChange}
                   />
+                )}
+                {mode === 'Map' && (
+                  <div className="App">
+                    <Grid columns="1" className="grid-80-center"><MrtMap /></Grid>
+                  </div>
                 )}
                 {mode === 'Bus' && <BusPage />}
                 {mode === 'Favorite' && <FavoritePage user={user} onOpenMrt={openMrt} onOpenBus={openBus} />}
@@ -159,6 +170,13 @@ function App() {
           >
             <TrainFront size={20} />
             MRT
+          </button>
+          <button
+            className={`tab-button ${mode === 'Map' ? 'active' : ''}`}
+            onClick={() => goMode('Map')}
+          >
+            <MapIcon size={20} />
+            Map
           </button>
           <button
             className={`tab-button ${mode === 'Bus' ? 'active' : ''}`}

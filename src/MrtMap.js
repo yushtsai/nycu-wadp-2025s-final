@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Card, Text, Button, Flex, IconButton } from '@radix-ui/themes';
+import { Text, Button, Flex, IconButton } from '@radix-ui/themes';
 import { Plus, Minus } from 'lucide-react';
 import { LINES, linesOfStation, loadGraphs, graphHasStation, timesFrom } from './mrtRouting';
 import usePersistentState from './usePersistentState';
@@ -158,15 +158,15 @@ export default function MrtMap() {
   const maxMin = times ? Math.max(...Object.values(times.min)) : 0;
 
   return (
-    <Flex direction="column" gap="2">
-      {/* 路線篩選 + 縮放 */}
-      <Flex gap="1" wrap="wrap" align="center">
+    <Flex direction="column" gap="1">
+      {/* 路線篩選 + 縮放(精簡為一排) */}
+      <Flex gap="1" align="center" style={{ flexWrap: 'nowrap' }}>
         {Object.entries(LINES).map(([code, l]) => (
           <Button
             key={code}
             size="1"
             variant={lineFilter === code ? 'solid' : 'soft'}
-            style={lineFilter === code ? { background: l.hex, color: code === 'Y' ? '#000' : '#fff' } : {}}
+            style={{ height: 22, padding: '0 8px', minWidth: 0, ...(lineFilter === code ? { background: l.hex, color: code === 'Y' ? '#000' : '#fff' } : {}) }}
             color="gray"
             onClick={() => setLineFilter(lineFilter === code ? null : code)}
           >
@@ -174,34 +174,31 @@ export default function MrtMap() {
           </Button>
         ))}
         <Flex gap="1" ml="auto">
-          <IconButton size="1" variant="soft" onClick={() => setZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)))} aria-label="縮小"><Minus size={14} /></IconButton>
-          <IconButton size="1" variant="soft" onClick={() => setZoom((z) => Math.min(MAX_ZOOM, +(z + 0.5).toFixed(1)))} aria-label="放大"><Plus size={14} /></IconButton>
+          <IconButton size="1" variant="soft" style={{ height: 22, width: 22 }} onClick={() => setZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)))} aria-label="縮小"><Minus size={14} /></IconButton>
+          <IconButton size="1" variant="soft" style={{ height: 22, width: 22 }} onClick={() => setZoom((z) => Math.min(MAX_ZOOM, +(z + 0.5).toFixed(1)))} aria-label="放大"><Plus size={14} /></IconButton>
         </Flex>
       </Flex>
 
-      {/* 狀態列 */}
-      <Card>
+      {/* 狀態列(單行) */}
+      <Flex justify="between" align="center" gap="2" style={{ minHeight: 22 }}>
         {origin ? (
-          <Flex justify="between" align="center" gap="2">
-            <Flex direction="column" style={{ textAlign: 'left' }}>
-              <Text size="2" weight="bold">起點:{origin}</Text>
-              <Text size="1" color="gray">
-                點其他站可改變起點;各站數字為預估分鐘{times?.estimated ? '(以每站約 2 分鐘估算)' : ''},含轉乘、不含候車。
-                最遠約 {maxMin} 分。
-              </Text>
-            </Flex>
-            <Button size="1" variant="soft" color="gray" onClick={() => setOrigin(null)}>清除</Button>
-          </Flex>
+          <>
+            <Text size="1" style={{ textAlign: 'left', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <b>起點:{origin}</b>
+              <span style={{ color: 'var(--gray-11)' }}> · 最遠約 {maxMin} 分{times?.estimated ? '(估算)' : ''}</span>
+            </Text>
+            <Button size="1" variant="soft" color="gray" style={{ height: 22 }} onClick={() => setOrigin(null)}>清除</Button>
+          </>
         ) : (
-          <Text size="2" color="gray">點選任一車站作為起點,地圖上其他站會顯示預估抵達時間。</Text>
+          <Text size="1" color="gray" style={{ textAlign: 'left' }}>點選車站作為起點,其他站會顯示預估分鐘</Text>
         )}
-      </Card>
+      </Flex>
 
       {/* 路網圖 */}
       <div
         ref={box}
         style={{
-          height: '60vh', overflow: 'auto', borderRadius: 8, border: '1px solid var(--gray-a5)',
+          height: '68vh', overflow: 'auto', borderRadius: 8, border: '1px solid var(--gray-a5)',
           background: 'var(--gray-a2)', touchAction: 'pan-x pan-y', overscrollBehavior: 'contain', userSelect: 'none',
         }}
       >
@@ -269,7 +266,7 @@ export default function MrtMap() {
         </svg>
       </div>
       <Text size="1" color="gray" align="left">
-        可雙指縮放、拖曳移動(電腦:Ctrl+滾輪縮放、按住拖曳)。示意圖,非實際比例(環狀線、機場線站位為示意排列)。站名一律顯示;整張縮在一個畫面時中心會較擠,放大即可分開。
+        各站數字為預估分鐘(含轉乘、不含候車;無即時資料時以每站約 2 分鐘估算)。可雙指縮放、拖曳移動(電腦:Ctrl+滾輪縮放、按住拖曳)。示意圖,非實際比例(環狀線、機場線站位為示意排列)。站名一律顯示;整張縮在一個畫面時中心會較擠,放大即可分開。
       </Text>
     </Flex>
   );

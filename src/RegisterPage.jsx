@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { Card, Text, TextField, Button, Flex } from '@radix-ui/themes';
 
-const RegisterPage = ({ onRegister, goToLogin }) => {
+const RegisterPage = ({ onRegister, goToLogin, onCancel }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -70,6 +70,7 @@ const RegisterPage = ({ onRegister, goToLogin }) => {
             />
             <Button type="submit" className="w-full">建立帳號</Button>
             <Button variant="ghost" onClick={goToLogin}>已有帳號？登入</Button>
+            {onCancel && <Button type="button" variant="soft" color="gray" onClick={onCancel}>先不註冊,返回</Button>}
           </Flex>
         </form>
       </Card>
