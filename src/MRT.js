@@ -279,7 +279,7 @@ export function LineRows({ name, items, extra }) {
         if (c === 'A') return <AirportBlock key={c} chips={row} extra={extra} />;
         return (
           <div key={c} style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
-            {keys.length > 1 && c !== '_' && <LineStrip code={c} />}
+            <LineStrip code={c === '_' ? order[0] : c} />
             {row}
           </div>
         );
