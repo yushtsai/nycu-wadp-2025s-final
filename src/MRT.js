@@ -503,14 +503,14 @@ export function MRT({
     if (picked.includes(name)) {
       savePicked(picked.filter((n) => n !== name));
     } else {
-      savePicked([...picked, name]);
+      savePicked([name, ...picked]);
       handleStationChange(name);
     }
   };
 
   // 從其他頁(例如 Home)指定車站跳進來時,確保它有卡片
   useEffect(() => {
-    if (selectedStation && !picked.includes(selectedStation)) savePicked([...picked, selectedStation]);
+    if (selectedStation && !picked.includes(selectedStation)) savePicked([selectedStation, ...picked]);
   }, [selectedStation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const liveCard = (
