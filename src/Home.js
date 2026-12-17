@@ -43,23 +43,29 @@ function MrtCard({ name, dist, fav, live, onClick }) {
   );
 }
 
-function BusFavCard({ fav, dist, eta, onClick }) {
-  const info = etaInfo(eta);
+// 站名相同(同縣市)的公車收藏合併成一張卡片,每條路線/方向一列
+function BusFavCard({ stopName, favs, dist, etaOf, onOpen }) {
   return (
-    <Card style={{ cursor: 'pointer' }} onClick={onClick}>
-      <Flex justify="between" align="center" gap="2">
-        <Flex direction="column" style={{ minWidth: 0, textAlign: 'left' }}>
-          <Flex align="center" gap="2">
-            <BusIcon size={16} />
-            <Text size="3" weight="bold">{fav.stopName}</Text>
-          </Flex>
-          <Text size="1" color="gray">{fav.route} 往 {fav.dirLabel} · {cityName(fav.city)}</Text>
+    <Card>
+      <Flex justify="between" align="center" gap="2" mb="1">
+        <Flex align="center" gap="2" style={{ minWidth: 0 }}>
+          <BusIcon size={16} />
+          <Text size="3" weight="bold">{stopName}</Text>
+          <Badge size="1" color={favs[0].city === 'InterCity' ? 'orange' : 'gray'} variant="soft">{cityName(favs[0].city)}</Badge>
         </Flex>
-        <Flex align="center" gap="2">
-          {dist !== undefined && <Badge color={dist <= NEAR_METERS ? 'green' : 'gray'} size="1">{fmtDistance(dist)}</Badge>}
-          <Badge color={info.color} variant={info.soon ? 'solid' : 'soft'}>{info.text}</Badge>
-        </Flex>
+        {dist !== undefined && <Badge color={dist <= NEAR_METERS ? 'green' : 'gray'} size="1">{fmtDistance(dist)}</Badge>}
       </Flex>
+      {favs.map((f) => {
+        const info = etaInfo(etaOf(f));
+        return (
+          <Flex key={favId(f)} justify="between" align="center" gap="2" style={{ padding: '4px 0', cursor: 'pointer' }} onClick={() => onOpen(f)}>
+            <Text size="2" style={{ minWidth: 0, textAlign: 'left' }}>
+              <Text weight="bold">{f.route}</Text> <Text size="1" color="gray">往 {f.dirLabel}{favs.some((x) => x.city !== f.city) ? ' · ' + cityName(f.city) : ''}</Text>
+            </Text>
+            <Badge color={info.color} variant={info.soon ? 'solid' : 'soft'}>{info.text}</Badge>
+          </Flex>
+        );
+      })}
     </Card>
   );
 }
@@ -165,10 +171,14 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
   const favItems = useMemo(() => {
     const items = [
       ...metroFavs.map((name) => ({ kind: 'mrt', key: `m-${name}`, name, dist: distTo(positions[normName(name)]) })),
-      ...busFavs.map((f) => ({
-        kind: 'bus', key: `b-${favId(f)}`, fav: f,
-        dist: distTo(f.lat !== undefined ? [f.lat, f.lon] : null),
-      })),
+      ...Object.values(busFavs.reduce((g, f) => {
+        const k = `${f.city}|${f.stopName}`;
+        (g[k] = g[k] || { kind: 'bus', key: `b-${k}`, stopName: f.stopName, favs: [] }).favs.push(f);
+        return g;
+      }, {})).map((grp) => {
+        const ds = grp.favs.map((f) => distTo(f.lat !== undefined ? [f.lat, f.lon] : null)).filter((d) => d !== undefined);
+        return { ...grp, dist: ds.length ? Math.min(...ds) : undefined };
+      }),
     ];
     return items.sort((a, b) => (a.dist ?? Infinity) - (b.dist ?? Infinity));
   }, [metroFavs, busFavs, positions, loc]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -182,12 +192,11 @@ export default function Home({ user, onOpenMrt, onOpenBus }) {
     ) : (
       <BusFavCard
         key={it.key}
-        fav={it.fav}
+        stopName={it.stopName}
+        favs={it.favs}
         dist={it.dist}
-        eta={(busEta[`${it.fav.city}|${it.fav.route}`] || []).find(
-          (e) => e.StopUID === it.fav.stopUID && e.Direction === it.fav.direction
-        )}
-        onClick={() => onOpenBus(it.fav.route, it.fav.city, { direction: it.fav.direction, stopUID: it.fav.stopUID })}
+        etaOf={(f) => (busEta[`${f.city}|${f.route}`] || []).find((e) => e.StopUID === f.stopUID && e.Direction === f.direction)}
+        onOpen={(f) => onOpenBus(f.route, f.city, { direction: f.direction, stopUID: f.stopUID })}
       />
     );
 

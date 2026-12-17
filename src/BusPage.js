@@ -272,8 +272,10 @@ export function BusPage() {
   const toggleRegion = (id) => {
     const cur = activeRegions;
     const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-    setRegions(next.length ? next : cur); // 至少留一個
+    setRegions(next);
   };
+  const allSelected = activeRegions.length === cityOrder.length;
+  const toggleAll = () => setRegions(allSelected ? [] : [...cityOrder]);
 
   // 列表頁:載入選取地區的路線清單供搜尋
   useEffect(() => {
@@ -385,6 +387,8 @@ export function BusPage() {
           <div>
             <Text size="1" color="gray" as="div" mb="1" align="left">地區(可複選,{loc ? '依目前位置由近到遠' : '未取得定位'})</Text>
             <div className="chip-row" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+              <Button type="button" size="1" variant={allSelected ? 'solid' : 'soft'} color={allSelected ? 'indigo' : 'gray'}
+                onClick={toggleAll} style={{ flexShrink: 0, margin: 0 }}>{allSelected ? '取消全選' : '全選'}</Button>
               {cityOrder.map((id) => (
                 <Button key={id} type="button" size="1" variant={activeRegions.includes(id) ? 'solid' : 'soft'} color={activeRegions.includes(id) ? 'indigo' : 'gray'}
                   onClick={() => toggleRegion(id)} style={{ flexShrink: 0, margin: 0 }}>{cityName(id)}</Button>
@@ -395,6 +399,7 @@ export function BusPage() {
 
         {input.trim() ? (
           <Grid columns="1" gap="2" className="grid-80-center">
+            {activeRegions.length === 0 && <Text size="1" color="gray">請至少選一個地區</Text>}
             {routesState === 'loading' && <Text size="1" color="gray">載入路線清單中…</Text>}
             {routesState === 'error' && <Text size="1" color="red">路線清單載入失敗,可直接按 Enter 以輸入的路線號碼查詢</Text>}
             {(routesState === 'ok' || routesState === 'empty') && matches.length === 0 && (
