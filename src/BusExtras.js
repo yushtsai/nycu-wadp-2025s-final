@@ -10,7 +10,7 @@ export const CITIES = [
   ['HsinchuCounty', '新竹縣'], ['MiaoliCounty', '苗栗縣'], ['ChanghuaCounty', '彰化縣'],
   ['YunlinCounty', '雲林縣'], ['Chiayi', '嘉義市'], ['ChiayiCounty', '嘉義縣'],
   ['PingtungCounty', '屏東縣'], ['YilanCounty', '宜蘭縣'], ['HualienCounty', '花蓮縣'],
-  ['TaitungCounty', '臺東縣'],
+  ['TaitungCounty', '臺東縣'], ['InterCity', '公路客運'],
 ];
 const CITY_CODES = {
   TPE: 'Taipei', NWT: 'NewTaipei', TAO: 'Taoyuan', TXG: 'Taichung', TNN: 'Tainan', KHH: 'Kaohsiung',
@@ -58,6 +58,22 @@ export function useBusFavorites() {
   return { favs, isFav, toggle };
 }
 
+// 最愛路線(整條路線,不分站牌)
+const ROUTE_FAV_KEY = 'busRouteFavs';
+export function useBusRouteFavs() {
+  const [list, setList] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(ROUTE_FAV_KEY)) || []; } catch { return []; }
+  });
+  const same = (a, b) => a.city === b.city && a.route === b.route;
+  const isFav = (r) => list.some((x) => same(x, r));
+  const toggle = (r) => {
+    const next = isFav(r) ? list.filter((x) => !same(x, r)) : [{ city: r.city, route: r.route, from: r.from || '', to: r.to || '' }, ...list];
+    localStorage.setItem(ROUTE_FAV_KEY, JSON.stringify(next));
+    setList(next);
+  };
+  return { routeFavs: list, isRouteFav: isFav, toggleRouteFav: toggle };
+}
+
 export function FavoriteStar({ active, onClick }) {
   return (
     <IconButton
@@ -65,7 +81,7 @@ export function FavoriteStar({ active, onClick }) {
       variant="ghost"
       color={active ? 'amber' : 'gray'}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
-      aria-label="收藏站牌"
+      aria-label="收藏"
     >
       <Star size={16} fill={active ? 'currentColor' : 'none'} />
     </IconButton>

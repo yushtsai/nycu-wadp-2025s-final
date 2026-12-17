@@ -245,6 +245,8 @@ export const requestLocationPermission = (handleStationChange, handleRouteChange
 
 // ---- Bus detail (route info, stop order, ETA, live vehicles) ----
 const TDX_BUS = 'https://tdx.transportdata.tw/api/basic/v2/Bus';
+// 公路客運(InterCity)沒有縣市,網址是 /InterCity/ 而非 /City/{city}/
+const cityPath = (city) => (city === 'InterCity' ? 'InterCity' : `City/${city}`);
 let cachedAuth = null;
 let cachedAuthAt = 0;
 
@@ -262,7 +264,7 @@ const getCachedAuth = async () => {
 
 export const fetchBusDetail = async (busNumber, city = 'NewTaipei') => {
     const name = encodeURIComponent(busNumber);
-    const get = (path) => tdxGet(`${TDX_BUS}/${path}/City/${city}/${name}?%24format=JSON`);
+    const get = (path) => tdxGet(`${TDX_BUS}/${path}/${cityPath(city)}/${name}?%24format=JSON`);
 
     const [route, stopOfRoute, eta, near, live] = await Promise.allSettled([
         get('Route'),
@@ -319,8 +321,8 @@ const safeArr = (p) => p.then((d) => (Array.isArray(d) ? d : [])).catch(() => []
 export const fetchBusExtra = async (busNumber, city = 'NewTaipei') => {
     const name = encodeURIComponent(busNumber);
     const [schedule, news] = await Promise.all([
-        safeArr(tdxGet(`${TDX_BUS}/Schedule/City/${city}/${name}?%24format=JSON`)),
-        safeArr(tdxGet(`${TDX_BUS}/News/City/${city}?%24top=100&%24format=JSON`)),
+        safeArr(tdxGet(`${TDX_BUS}/Schedule/${cityPath(city)}/${name}?%24format=JSON`)),
+        safeArr(tdxGet(`${TDX_BUS}/News/${cityPath(city)}?%24top=100&%24format=JSON`)),
     ]);
     const hit = (n) => {
         const text = `${n.Title || ''}${n.Description || ''}`;
@@ -335,14 +337,14 @@ export const fetchBusExtra = async (busNumber, city = 'NewTaipei') => {
 
 export const fetchBusVehicle = async (plate, city = 'NewTaipei') => {
     const list = await safeArr(
-        tdxGet(`${TDX_BUS}/Vehicle/City/${city}?%24filter=${encodeURIComponent(`PlateNumb eq '${plate}'`)}&%24format=JSON`)
+        tdxGet(`${TDX_BUS}/Vehicle/${cityPath(city)}?%24filter=${encodeURIComponent(`PlateNumb eq '${plate}'`)}&%24format=JSON`)
     );
     return list[0] || null;
 };
 
 export const fetchRouteETA = async (busNumber, city = 'NewTaipei') => {
     const list = await safeArr(
-        tdxGet(`${TDX_BUS}/EstimatedTimeOfArrival/City/${city}/${encodeURIComponent(busNumber)}?%24format=JSON`)
+        tdxGet(`${TDX_BUS}/EstimatedTimeOfArrival/${cityPath(city)}/${encodeURIComponent(busNumber)}?%24format=JSON`)
     );
     return list.filter((r) => r.RouteName?.Zh_tw === busNumber);
 };
@@ -378,4 +380,21 @@ export const tdxProbe = async (url) => {
 export const forceTdxToken = async () => {
     cachedAuth = null; // 強制重新取得 token
     return getCachedAuth();
+};
+
+// 某城市的全部公車路線(搜尋用):只取名稱與起訖站,存在 localStorage 一天
+export const fetchBusRouteList = async (city) => {
+    const key = `busRoutes:${city}`;
+    try {
+        const c = JSON.parse(localStorage.getItem(key));
+        if (c && Date.now() - c.t < 24 * 3600 * 1000 && Array.isArray(c.list) && c.list.length) return c.list;
+    } catch { /* ignore */ }
+    const url = `${TDX_BUS}/Route/${cityPath(city)}?%24select=RouteName,DepartureStopNameZh,DestinationStopNameZh&%24format=JSON`;
+    const res = await tdxGet(url, 600000);
+    const seen = new Set();
+    const list = (Array.isArray(res) ? res : [])
+        .map((r) => ({ name: r.RouteName?.Zh_tw, from: r.DepartureStopNameZh || '', to: r.DestinationStopNameZh || '' }))
+        .filter((r) => r.name && !seen.has(r.name) && seen.add(r.name));
+    if (list.length) { try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), list })); } catch { /* quota */ } }
+    return list;
 };

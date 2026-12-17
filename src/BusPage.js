@@ -2,12 +2,12 @@ import usePersistentState from './usePersistentState';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Card, Text, Button, Grid, TextField, IconButton, Badge, Flex, Box } from '@radix-ui/themes';
 import { MagnifyingGlassIcon, UpdateIcon } from '@radix-ui/react-icons';
-import { Bus as BusIcon, ChevronDown } from 'lucide-react';
+import { Bus as BusIcon, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import './App.css';
-import { fetchBusDetail } from './utils';
+import { fetchBusDetail, fetchBusRouteList } from './utils';
 import {
-  CITIES, cityName, timeText, etaInfo, useBusFavorites, FavoriteStar, FavoritesPanel,
-  MapEmbed, VehicleBadges, NearbyPanel, InfoPanel,
+  CITIES, cityName, timeText, etaInfo, useBusFavorites, useBusRouteFavs, FavoriteStar, FavoritesPanel,
+  MapEmbed, VehicleBadges, InfoPanel,
 } from './BusExtras';
 
 const DEFAULT_BUS = '579';
@@ -132,25 +132,81 @@ function StopRow({ stop, eta, busesHere, liveByPlate, expanded, onToggle, highli
   );
 }
 
+// 固定在分頁列上方的數字鍵盤(0-9 + 常見路線前綴字)
+const PREFIXES = ['紅', '藍', '綠', '棕', '橘', '黃', '小', '市民', 'F'];
+function Keypad({ onKey, onBack, onClear, mode, onMode, children }) {
+  const key = (label, fn, extra = {}) => (
+    <Button key={label} type="button" size="3" variant="soft" color="gray" onClick={fn}
+      style={{ height: 40, fontSize: 18, fontWeight: 600, margin: 0, ...extra }}>{label}</Button>
+  );
+  return (
+    <div
+      style={{
+        position: 'fixed', left: 0, right: 0, bottom: 'calc(4rem + var(--safe-bottom))', zIndex: 20,
+        background: 'var(--color-background, #111)', borderTop: '1px solid var(--gray-a5)', padding: '8px 10px 6px',
+      }}
+    >
+      {children && <div style={{ marginBottom: 6 }}>{children}</div>}
+      <div style={{ display: 'flex', gap: 6, marginBottom: mode === 'num' ? 6 : 0 }}>
+        {[['num', '數字鍵盤'], ['text', '一般鍵盤'], ['hidden', '隱藏']].map(([m, label]) => (
+          <Button key={m} type="button" size="1" variant={mode === m ? 'solid' : 'soft'} color={mode === m ? 'indigo' : 'gray'}
+            onClick={() => onMode(m)} style={{ flex: 1, margin: 0 }}>{label}</Button>
+        ))}
+      </div>
+      {mode === 'num' && (<>
+      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 6 }} className="chip-row">
+        {PREFIXES.map((p) => (
+          <Button key={p} type="button" size="1" variant="outline" color="gray" onClick={() => onKey(p)} style={{ flexShrink: 0, margin: 0 }}>{p}</Button>
+        ))}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => key(n, () => onKey(n)))}
+        {key('清除', onClear, { fontSize: 14 })}
+        {key('0', () => onKey('0'))}
+        {key('⌫', onBack)}
+      </div>
+      </>)}
+    </div>
+  );
+}
+
+// 各縣市大約中心點,用來依使用者位置排序
+const CITY_CENTER = {
+  Taipei: [25.04, 121.56], NewTaipei: [25.01, 121.46], Taoyuan: [24.99, 121.30], Taichung: [24.15, 120.67],
+  Tainan: [23.0, 120.21], Kaohsiung: [22.63, 120.30], Keelung: [25.13, 121.74], Hsinchu: [24.80, 120.97],
+  HsinchuCounty: [24.84, 121.01], MiaoliCounty: [24.56, 120.82], ChanghuaCounty: [24.08, 120.54],
+  YunlinCounty: [23.71, 120.43], Chiayi: [23.48, 120.45], ChiayiCounty: [23.46, 120.30],
+  PingtungCounty: [22.67, 120.49], YilanCounty: [24.75, 121.76], HualienCounty: [23.99, 121.60],
+  TaitungCounty: [22.76, 121.14],
+};
+const dist2 = (loc, c) => (loc.lat - c[0]) ** 2 + ((loc.lon - c[1]) * 0.92) ** 2;
+
 // ---------- page ----------
 export function BusPage() {
   const [initOpen] = useState(() => {
     try { return JSON.parse(localStorage.getItem('busOpen')); } catch { return null; }
   });
   useEffect(() => { localStorage.removeItem('busOpen'); }, []);
-  const [input, setInput] = useState(localStorage.getItem('busNumber') || DEFAULT_BUS);
-  const [busNumber, setBusNumber] = useState(input);
+  const [kbMode, setKbMode] = usePersistentState('busKb', 'num'); // num 數字鍵盤 | text 一般鍵盤 | hidden 隱藏
+  const [page, setPage] = usePersistentState('busView', 'list'); // 'list' 搜尋/列表 | 'detail' 路線子頁面
+  const [input, setInput] = useState(''); // 搜尋框
+  const [busNumber, setBusNumber] = useState(localStorage.getItem('busNumber') || DEFAULT_BUS);
+  const [recent, setRecent] = useState(() => { try { return JSON.parse(localStorage.getItem('busRecent')) || []; } catch { return []; } });
+  const [routesByCity, setRoutesByCity] = useState({});
+  const [loc, setLoc] = useState(() => { try { return JSON.parse(localStorage.getItem('busLoc')); } catch { return null; } });
+  const [regions, setRegions] = usePersistentState('busRegions', null); // null = 依位置自動
+  const [routesState, setRoutesState] = useState('idle');
   const [city, setCity] = useState(localStorage.getItem('busCity') || 'NewTaipei');
   const [tab, setTab] = usePersistentState('busTab', 'stops'); // 'stops' | 'info'
-  const [showNearby, setShowNearby] = useState(false);
   const { favs, isFav, toggle } = useBusFavorites();
+  const { routeFavs, isRouteFav, toggleRouteFav } = useBusRouteFavs();
   const pendingStop = useRef(initOpen?.stopUID ?? null);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [direction, setDirection] = usePersistentState('busDirection', 0);
   // 從首頁/收藏點進來時以指定方向為準
-  useEffect(() => { if (initOpen?.direction !== undefined) setDirection(initOpen.direction); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (initOpen) setPage('detail'); if (initOpen?.direction !== undefined) setDirection(initOpen.direction); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [expandedStop, setExpandedStop] = useState(null);
   const [selectedPlate, setSelectedPlate] = useState(null);
   const [updatedAt, setUpdatedAt] = useState(null);
@@ -177,13 +233,15 @@ export function BusPage() {
   }, [busNumber, city]);
 
   useEffect(() => {
+    if (page !== 'detail') return;
     setData(null);
     setSelectedPlate(null);
     setExpandedStop(pendingStop.current);
     load();
-  }, [load]);
+  }, [load, page]);
 
   useEffect(() => {
+    if (page !== 'detail') return undefined;
     const t = setInterval(() => {
       setCountdown((c) => {
         if (c <= 1) { load(); return REFRESH_SEC; }
@@ -191,12 +249,63 @@ export function BusPage() {
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, page]);
+
+  // 取得目前位置(只用來排序/預設地區)
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition((p) => {
+      const l = { lat: p.coords.latitude, lon: p.coords.longitude };
+      localStorage.setItem('busLoc', JSON.stringify(l));
+      setLoc(l);
+    }, () => {}, { timeout: 8000, maximumAge: 600000 });
+  }, []);
+
+  // 公路客運放最前面,其餘地區依離使用者由近到遠排序
+  const cityOrder = useMemo(() => {
+    const ids = CITIES.map(([k]) => k).filter((k) => k !== 'InterCity');
+    if (loc) ids.sort((a, b) => dist2(loc, CITY_CENTER[a]) - dist2(loc, CITY_CENTER[b]));
+    return ['InterCity', ...ids];
+  }, [loc]);
+  const activeRegions = regions || ['InterCity', ...cityOrder.slice(1, 3)];
+  const regionKey = activeRegions.join(',');
+  const toggleRegion = (id) => {
+    const cur = activeRegions;
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    setRegions(next.length ? next : cur); // 至少留一個
+  };
+
+  // 列表頁:載入選取地區的路線清單供搜尋
+  useEffect(() => {
+    if (page !== 'list') return undefined;
+    let off = false;
+    setRoutesState('loading');
+    Promise.allSettled(activeRegions.map((c) => fetchBusRouteList(c).then((l) => [c, l])))
+      .then((rs) => {
+        if (off) return;
+        const ok = rs.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+        setRoutesByCity((p) => ({ ...p, ...Object.fromEntries(ok) }));
+        setRoutesState(ok.length === 0 ? 'error' : ok.some(([, l]) => l.length) ? 'ok' : 'empty');
+      });
+    return () => { off = true; };
+  }, [regionKey, page]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const matches = useMemo(() => {
+    const q = input.trim().toLowerCase();
+    if (!q) return [];
+    const rank = (n) => { const l = n.toLowerCase(); return l === q ? 0 : l.startsWith(q) ? 1 : 2; };
+    const idx = (c) => cityOrder.indexOf(c);
+    return activeRegions
+      .flatMap((c) => (routesByCity[c] || []).map((r) => ({ ...r, city: c })))
+      .filter((r) => r.name.toLowerCase().includes(q) || r.from.includes(q) || r.to.includes(q))
+      .sort((a, b) => rank(a.name) - rank(b.name) || idx(a.city) - idx(b.city) || a.name.length - b.name.length || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }))
+      .slice(0, 80);
+  }, [routesByCity, input, regionKey, cityOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const search = () => {
     const n = input.trim();
     if (!n) return;
-    runSearch(n);
+    runSearch(matches[0]?.name || n, matches[0]?.city);
   };
 
   const runSearch = (n, c = city) => {
@@ -207,12 +316,16 @@ export function BusPage() {
     setCity(c);
     setBusNumber(n);
     setTab('stops');
+    setPage('detail');
+    const r = [{ route: n, city: c }, ...recent.filter((x) => !(x.route === n && x.city === c))].slice(0, 8);
+    setRecent(r);
+    localStorage.setItem('busRecent', JSON.stringify(r));
   };
 
-  const pickRoute = (n, c) => runSearch(n, c || city);
 
   const openFav = (f) => {
     setDirection(f.direction);
+    setPage('detail');
     if (f.route === busNumber && f.city === city) {
       setExpandedStop(f.stopUID);
     } else {
@@ -266,41 +379,106 @@ export function BusPage() {
   return (
     <div className="App h-screen flex justify-center items-center">
       <Grid gap="3" style={{ width: '100%' }}>
+        {page === 'list' && (<>
         {/* 搜尋 */}
         <Grid columns="1" gap="2" className="grid-80-center">
-          <Flex gap="2">
-            <select
-              value={city}
-              onChange={(e) => runSearch(busNumber, e.target.value)}
-              style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--gray-7)', background: 'var(--gray-3)', color: 'var(--gray-12)', fontSize: 14 }}
-              aria-label="城市"
-            >
-              {CITIES.map(([k, v]) => <option key={k} value={k} style={{ background: 'var(--gray-3)', color: 'var(--gray-12)' }}>{v}</option>)}
-            </select>
-            <Button variant="soft" color="gray" onClick={() => setShowNearby(!showNearby)} style={{ flexGrow: 1 }}>
-              {showNearby ? '收起附近站牌' : '附近站牌'}
-            </Button>
-          </Flex>
+          <div>
+            <Text size="1" color="gray" as="div" mb="1" align="left">地區(可複選,{loc ? '依目前位置由近到遠' : '未取得定位'})</Text>
+            <div className="chip-row" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+              {cityOrder.map((id) => (
+                <Button key={id} type="button" size="1" variant={activeRegions.includes(id) ? 'solid' : 'soft'} color={activeRegions.includes(id) ? 'indigo' : 'gray'}
+                  onClick={() => toggleRegion(id)} style={{ flexShrink: 0, margin: 0 }}>{cityName(id)}</Button>
+              ))}
+            </div>
+          </div>
+        </Grid>
+
+        {input.trim() ? (
+          <Grid columns="1" gap="2" className="grid-80-center">
+            {routesState === 'loading' && <Text size="1" color="gray">載入路線清單中…</Text>}
+            {routesState === 'error' && <Text size="1" color="red">路線清單載入失敗,可直接按 Enter 以輸入的路線號碼查詢</Text>}
+            {(routesState === 'ok' || routesState === 'empty') && matches.length === 0 && (
+              <Text size="1" color="gray">找不到符合的路線,可按 Enter 直接查詢「{input.trim()}」</Text>
+            )}
+            {matches.map((r) => (
+              <Card key={r.city + r.name} onClick={() => runSearch(r.name, r.city)} style={{ cursor: 'pointer' }}>
+                <Flex align="center" gap="3">
+                  <BusIcon size={16} color="var(--indigo-9)" />
+                  <Flex direction="column" style={{ flexGrow: 1, minWidth: 0 }}>
+                    <Text size="3" weight="bold">{r.name} <Text size="1" color="gray">{cityName(r.city)}</Text></Text>
+                    {(r.from || r.to) && <Text size="1" color="gray" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.from} ⇄ {r.to}</Text>}
+                  </Flex>
+                  <FavoriteStar active={isRouteFav({ city: r.city, route: r.name })} onClick={() => toggleRouteFav({ city: r.city, route: r.name, from: r.from, to: r.to })} />
+                  <ChevronRight size={16} style={{ opacity: 0.5 }} />
+                </Flex>
+              </Card>
+            ))}
+          </Grid>
+        ) : (<>
+          {routeFavs.length > 0 && (
+            <Grid columns="1" gap="2" className="grid-80-center">
+              <Text size="1" color="gray" align="left">我的最愛路線</Text>
+              {routeFavs.map((r) => (
+                <Card key={r.city + r.route} onClick={() => runSearch(r.route, r.city)} style={{ cursor: 'pointer' }}>
+                  <Flex align="center" gap="3">
+                    <BusIcon size={16} color="var(--indigo-9)" />
+                    <Flex direction="column" style={{ flexGrow: 1, minWidth: 0 }}>
+                      <Text size="3" weight="bold">{r.route} <Text size="1" color="gray">{cityName(r.city)}</Text></Text>
+                      {(r.from || r.to) && <Text size="1" color="gray" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.from} ⇄ {r.to}</Text>}
+                    </Flex>
+                    <FavoriteStar active onClick={() => toggleRouteFav(r)} />
+                    <ChevronRight size={16} style={{ opacity: 0.5 }} />
+                  </Flex>
+                </Card>
+              ))}
+            </Grid>
+          )}
+
+          {recent.length > 0 && (
+            <Grid columns="1" gap="2" className="grid-80-center">
+              <Flex align="center" justify="between">
+                <Text size="1" color="gray">最近查詢</Text>
+                <Button size="1" variant="ghost" color="gray" onClick={() => { setRecent([]); localStorage.removeItem('busRecent'); }}>清除</Button>
+              </Flex>
+              <Flex gap="2" wrap="wrap">
+                {recent.map((x) => (
+                  <Button key={x.city + x.route} size="2" variant="soft" color="gray" onClick={() => runSearch(x.route, x.city)}>
+                    {x.route}<Text size="1" color="gray">{cityName(x.city)}</Text>
+                  </Button>
+                ))}
+              </Flex>
+            </Grid>
+          )}
+        {favs.length > 0 && (
+          <Grid columns="1" className="grid-80-center">
+            <FavoritesPanel favs={favs} tick={updatedAt} onOpen={openFav} onRemove={toggle} />
+          </Grid>
+        )}
+
+        </>)}
+        <div style={{ height: kbMode === 'num' ? 340 : 110 }} />
+        <Keypad onKey={(k) => setInput((v) => v + k)} onBack={() => setInput((v) => v.slice(0, -1))} onClear={() => setInput('')} mode={kbMode} onMode={setKbMode}>
           <TextField.Root>
             <TextField.Slot><MagnifyingGlassIcon height="16" width="16" /></TextField.Slot>
             <TextField.Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && search()}
-              placeholder="輸入公車路線,例如 579"
+              inputMode={kbMode === 'text' ? 'text' : 'none'} // 數字鍵盤/隱藏時不跳出手機內建鍵盤
+              placeholder="搜尋路線或站名,例如 579、紅30、板橋"
             />
-            <TextField.Slot pr="3">
-              <IconButton size="2" variant="ghost" onClick={search}><MagnifyingGlassIcon /></IconButton>
-            </TextField.Slot>
           </TextField.Root>
-          {showNearby && <NearbyPanel onPickRoute={pickRoute} />}
-        </Grid>
+        </Keypad>
+        </>)}
 
-        {favs.length > 0 && (
-          <Grid columns="1" className="grid-80-center">
-            <FavoritesPanel favs={favs} tick={updatedAt} onOpen={openFav} onRemove={toggle} />
-          </Grid>
-        )}
+        {page === 'detail' && (<>
+        <Grid columns="1" className="grid-80-center">
+          <Flex align="center">
+            <Button size="2" variant="ghost" color="gray" onClick={() => { setPage('list'); setError(''); }} style={{ margin: 0 }}>
+              <ChevronLeft size={16} />返回搜尋
+            </Button>
+          </Flex>
+        </Grid>
 
         {error && (
           <Grid columns="1" className="grid-80-center">
@@ -318,7 +496,10 @@ export function BusPage() {
             <Grid columns="1" className="grid-80-center">
               <Card>
                 <Flex justify="between" align="center">
-                  <Text size="5" weight="bold">{busNumber}</Text>
+                  <Flex align="center" gap="2">
+                    <Text size="5" weight="bold">{busNumber}</Text>
+                    <FavoriteStar active={isRouteFav({ city, route: busNumber })} onClick={() => toggleRouteFav({ city, route: busNumber, from: dest[1], to: dest[0] })} />
+                  </Flex>
                   <Flex align="center" gap="2">
                     <Badge color="gray" size="1">
                       {loading ? '更新中…' : `${countdown}s 後更新`}
@@ -403,6 +584,7 @@ export function BusPage() {
             </>)}
           </>
         )}
+        </>)}
       </Grid>
     </div>
   );
